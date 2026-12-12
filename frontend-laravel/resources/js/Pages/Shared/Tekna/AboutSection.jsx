@@ -5,7 +5,22 @@ const ICONS = { iot: Cpu, mobile: Smartphone, web: Globe2 };
 
 export default function AboutSection() {
     return (
-        <section id="about" className="relative z-10 scroll-mt-24 bg-brand-primary/20 px-4 py-24 sm:px-6 lg:px-8">
+        <section
+            id="about"
+            className="pointer-events-none relative z-10 scroll-mt-24 bg-brand-primary/20 px-4 py-24 sm:px-6 lg:px-8"
+        >
+            {/*
+             * ZONA TRANSISI:
+             * - -top-24 h-24 = overlay 96px ke atas (menutupi sisa viewport GlobeHero)
+             * - from-transparent → menampilkan hero (yang transparan, globe terlihat penuh)
+             * - to-brand-primary/20 → cocok PERSIS dengan bg-brand-primary/20 section ini
+             * - pointer-events-none → globe bisa di-drag dari zona transisi ini juga
+             */}
+            <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 -top-24 h-24 bg-gradient-to-b from-transparent to-brand-primary/20"
+            />
+
             <div className="mx-auto max-w-7xl">
                 <div className="grid gap-10 lg:grid-cols-[1fr_1.1fr] lg:gap-20">
                     <div>

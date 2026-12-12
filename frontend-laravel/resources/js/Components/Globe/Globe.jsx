@@ -28,7 +28,7 @@ export default function Globe({ theme = 'dark', className = '' }) {
         // ---------- Scene, camera, lights ----------
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(50, 1, 180, 1800);
-        const camDist = 300;
+        const camDist = 450;
         const lat0 = cfg.initialPosition.lat * DEG;
         camera.position.set(0, camDist * Math.sin(lat0), camDist * Math.cos(lat0));
 
