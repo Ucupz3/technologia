@@ -10,6 +10,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import path from 'path';
 import { internalAuth } from './middlewares/internalAuth.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { usersRouter } from './routes/users.js';
@@ -39,9 +40,12 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 
 // ============ MIDDLEWARE ============
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
+
+// ============ STATIC UPLOADS ============
+app.use('/uploads', express.static(path.resolve('public/uploads')));
 
 // ============ HEALTH ============
 app.get('/health', (_req, res) => {
@@ -108,4 +112,3 @@ app.listen(PORT, () => {
   console.log(`✅ Express API jalan di http://localhost:${PORT}`);
   console.log(`   Health: http://localhost:${PORT}/health`);
 });
-

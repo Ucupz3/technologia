@@ -1,131 +1,15 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-  ArrowLeft, RefreshCw, Save, ChevronDown, Check, Search, X,
-  User, UserCircle, Briefcase, Users, Package, Percent, Plus, Trash2, AlertCircle
+  ArrowLeft, RefreshCw, Save, Search, X,
+  User, Plus, Trash2, AlertCircle
 } from 'lucide-react';
 
 const formatRupiah = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
 
 function getBasePath() {
   return window.location.pathname.replace(/\/orders.*$/, '');
-}
-
-function CustomSelect({ label, value, options, onChange, placeholder, disabled, icon: Icon }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const selectedOption = options.find(o => String(o.value) === String(value));
-
-  const filteredOptions = options.filter(opt => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    const labelMatch = String(opt.label || '').toLowerCase().includes(q);
-    const subtextMatch = String(opt.subtext || '').toLowerCase().includes(q);
-    const searchTextMatch = String(opt.searchText || '').toLowerCase().includes(q);
-    const badgeMatch = String(opt.badge || '').toLowerCase().includes(q);
-    return labelMatch || subtextMatch || searchTextMatch || badgeMatch;
-  });
-
-  const handleClose = () => {
-    setIsOpen(false);
-    setSearchQuery('');
-  };
-
-  return (
-    <div className="relative">
-      {label && <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">{label}</label>}
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => {
-          if (!isOpen) setSearchQuery('');
-          setIsOpen(!isOpen);
-        }}
-        className="w-full flex items-center justify-between bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          {Icon && <Icon size={14} className="text-brand-text-muted shrink-0" />}
-          <span className={`truncate ${!selectedOption ? 'text-brand-text-muted/60' : ''}`}>
-            {selectedOption ? selectedOption.label : placeholder}
-          </span>
-        </div>
-        <ChevronDown size={16} className={`text-brand-text-muted transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180 text-brand-accent' : ''}`} />
-      </button>
-
-      {isOpen && (
-        <>
-          <div className="fixed inset-0 z-20" onClick={handleClose} />
-          <div className="absolute z-30 top-full left-0 right-0 mt-1.5 p-1.5 bg-brand-primary border border-brand-border rounded-xl shadow-xl max-h-64 flex flex-col">
-            {/* Input Pencarian */}
-            <div className="p-1 pb-1.5 border-b border-brand-border/60">
-              <div className="relative">
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-brand-text-muted" />
-                <input
-                  type="text"
-                  autoFocus
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari..."
-                  className="w-full pl-8 pr-3 py-1.5 bg-brand-secondary border border-brand-border rounded-lg text-xs text-brand-text placeholder:text-brand-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-accent"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-y-auto max-h-48 pt-1 space-y-0.5">
-              <button
-                type="button"
-                onClick={() => { onChange(''); handleClose(); }}
-                className={`w-full text-left px-3 py-2 rounded-lg text-xs sm:text-sm flex items-center justify-between ${!value ? 'bg-brand-accent/15 text-brand-accent font-medium' : 'text-brand-text hover:bg-brand-border/40'}`}
-              >
-                <span>{placeholder}</span>
-                {!value && <Check size={14} className="text-brand-accent" />}
-              </button>
-
-              {filteredOptions.length === 0 ? (
-                <div className="p-3 text-center text-xs text-brand-text-muted italic">
-                  Tidak ditemukan
-                </div>
-              ) : (
-                filteredOptions.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={opt.disabled}
-                    onClick={() => {
-                      if (opt.disabled) return;
-                      onChange(opt.value);
-                      handleClose();
-                    }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-xs sm:text-sm flex items-center justify-between transition ${
-                      opt.disabled
-                        ? 'opacity-40 cursor-not-allowed bg-transparent text-brand-text-muted'
-                        : String(value) === String(opt.value)
-                        ? 'bg-brand-accent/15 text-brand-accent font-medium'
-                        : 'text-brand-text hover:bg-brand-border/40'
-                    }`}
-                  >
-                    <div className="flex flex-col min-w-0 pr-2">
-                      <span className="truncate">{opt.label}</span>
-                      {opt.subtext && <span className="text-[10px] text-brand-text-muted truncate">{opt.subtext}</span>}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                      {opt.badge && (
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${opt.badgeClassName || 'bg-brand-accent/10 text-brand-accent'}`}>
-                          {opt.badge}
-                        </span>
-                      )}
-                      {String(value) === String(opt.value) && <Check size={14} className="text-brand-accent shrink-0" />}
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
 const getRequiredJobKeywords = (svcNames) => {
@@ -136,13 +20,29 @@ const getRequiredJobKeywords = (svcNames) => {
   if (text.includes('ui/ux') || text.includes('ui') || text.includes('ux')) {
     keywords.push('ui/ux', 'ui', 'ux');
   }
-  if (text.includes('logo') || text.includes('branding') || text.includes('grafis') || text.includes('graphic')) {
+  if (
+    text.includes('logo') ||
+    text.includes('branding') ||
+    text.includes('grafis') ||
+    text.includes('graphic')
+  ) {
     keywords.push('graphic', 'grafis', 'desain', 'designer', 'logo');
   }
-  if (text.includes('website') || text.includes('web') || text.includes('landing') || text.includes('company profile') || text.includes('commerce')) {
+  if (
+    text.includes('website') ||
+    text.includes('web') ||
+    text.includes('landing') ||
+    text.includes('company profile') ||
+    text.includes('commerce')
+  ) {
     keywords.push('frontend', 'backend', 'full-stack', 'web');
   }
-  if (text.includes('aplikasi') || text.includes('android') || text.includes('ios') || text.includes('mobile')) {
+  if (
+    text.includes('aplikasi') ||
+    text.includes('android') ||
+    text.includes('ios') ||
+    text.includes('mobile')
+  ) {
     keywords.push('frontend', 'backend', 'full-stack', 'mobile');
   }
   if (text.includes('maintenance') || text.includes('pemeliharaan')) {
@@ -158,16 +58,22 @@ const computeDefaultAssignments = (team, keywords, startDateProject = '', endDat
   if (!team || !team.team_members) return {};
   const assignments = {};
 
-  const hasPrimaryMatch = keywords.length > 0 && team.team_members.some(tm => {
-    const primary = tm.users?.user_jobs?.find(uj => uj.is_primary) || tm.users?.user_jobs?.[0];
-    return primary && keywords.some(k => (primary.jobs?.name || '').toLowerCase().includes(k));
-  });
+  const hasPrimaryMatch =
+    keywords.length > 0 &&
+    team.team_members.some((tm) => {
+      const primary =
+        tm.users?.user_jobs?.find((uj) => uj.is_primary) || tm.users?.user_jobs?.[0];
+      return primary && keywords.some((k) => (primary.jobs?.name || '').toLowerCase().includes(k));
+    });
 
-  team.team_members.forEach(tm => {
+  team.team_members.forEach((tm) => {
     const userJobs = tm.users?.user_jobs || [];
-    const primaryJob = userJobs.find(uj => uj.is_primary) || userJobs[0];
-    const primaryMatches = primaryJob && keywords.some(k => (primaryJob.jobs?.name || '').toLowerCase().includes(k));
-    const secondaryMatch = userJobs.find(uj => keywords.some(k => (uj.jobs?.name || '').toLowerCase().includes(k)));
+    const primaryJob = userJobs.find((uj) => uj.is_primary) || userJobs[0];
+    const primaryMatches =
+      primaryJob && keywords.some((k) => (primaryJob.jobs?.name || '').toLowerCase().includes(k));
+    const secondaryMatch = userJobs.find((uj) =>
+      keywords.some((k) => (uj.jobs?.name || '').toLowerCase().includes(k))
+    );
 
     let isAssigned = true;
     let chosenJobId = primaryJob ? String(primaryJob.job_id) : '';
@@ -181,7 +87,11 @@ const computeDefaultAssignments = (team, keywords, startDateProject = '', endDat
         chosenJobId = String(secondaryMatch.job_id);
       } else {
         isAssigned = false;
-        chosenJobId = secondaryMatch ? String(secondaryMatch.job_id) : (primaryJob ? String(primaryJob.job_id) : '');
+        chosenJobId = secondaryMatch
+          ? String(secondaryMatch.job_id)
+          : primaryJob
+          ? String(primaryJob.job_id)
+          : '';
       }
     }
 
@@ -192,7 +102,7 @@ const computeDefaultAssignments = (team, keywords, startDateProject = '', endDat
       is_lead: false,
       phase_order: 1,
       start_date: startDateProject || '',
-      end_date: endDateProject || ''
+      end_date: endDateProject || '',
     };
   });
 
@@ -200,6 +110,11 @@ const computeDefaultAssignments = (team, keywords, startDateProject = '', endDat
 };
 
 export default function OrderCreate() {
+  const { auth } = usePage().props;
+  const basePath = getBasePath();
+  const isCS = basePath === '/cs';
+  const currentUserId = auth?.user?.id ? String(auth.user.id) : '';
+
   const [options, setOptions] = useState({
     customers: [],
     services: [],
@@ -212,24 +127,22 @@ export default function OrderCreate() {
   const [memberSearch, setMemberSearch] = useState('');
 
   const [form, setForm] = useState({
-    name: '',              
+    name: '',
     customer_id: '',
     pic_id: '',
-    sales_id: '',
+    sales_id: isCS ? currentUserId : '',
     team_id: '',
-    services: [
-      { service_id: '', price_deal: '' } 
-    ],
+    services: [{ service_id: '', price_deal: '', quantity: 1 }],
     discount_type: 'fixed',
     discount: '',
     tax_rate: '',
     start_date_project: '',
     end_date_project: '',
+    payment_terms_days: '14',
+    due_date: '',
     notes: '',
-    assignments: {}
+    assignments: {},
   });
-
-  const basePath = getBasePath();
 
   useEffect(() => {
     Promise.all([
@@ -239,47 +152,53 @@ export default function OrderCreate() {
       fetch('/api/v1/orders/options/teams').then((r) => r.json()),
     ])
       .then(([c, s, sa, t]) => {
+        const salesList = sa.success ? sa.data : [];
         setOptions({
           customers: c.success ? c.data : [],
           services: s.success ? s.data : [],
-          sales: sa.success ? sa.data : [],
+          sales: salesList,
           teams: t.success ? t.data : [],
         });
+        if (isCS) {
+          const selfSalesId = currentUserId || (salesList[0]?.id ? String(salesList[0].id) : '');
+          setForm((prev) => ({ ...prev, sales_id: selfSalesId }));
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, []);
+  }, [isCS, currentUserId]);
 
   const subtotal = form.services.reduce((acc, curr) => {
-    return acc + (Number(curr.price_deal) || 0);
+    return acc + (Number(curr.price_deal) || 0) * (Number(curr.quantity) || 1);
   }, 0);
 
-  const discountAmount = form.discount_type === 'percent' 
-    ? (subtotal * (Number(form.discount) || 0)) / 100 
-    : (Number(form.discount) || 0);
-    
+  const discountAmount =
+    form.discount_type === 'percent'
+      ? (subtotal * (Number(form.discount) || 0)) / 100
+      : Number(form.discount) || 0;
+
   const taxAmount = ((subtotal - discountAmount) * (Number(form.tax_rate) || 0)) / 100;
   const grandTotal = subtotal - discountAmount + taxAmount;
 
-  // Otomatis set CS ketika Customer dipilih
   const handleCustomerChange = (val) => {
-    const selectedCust = options.customers.find(c => String(c.id) === String(val));
-    const assignedSalesId = selectedCust?.sales_id || selectedCust?.customer_service_id || '';
+    const selectedCust = options.customers.find((c) => String(c.id) === String(val));
+    const assignedSalesId = isCS
+      ? currentUserId || form.sales_id
+      : selectedCust?.sales_id || selectedCust?.customer_service_id || '';
 
-    setForm(prev => ({
+    setForm((prev) => ({
       ...prev,
       customer_id: val,
       pic_id: '',
-      sales_id: assignedSalesId ? String(assignedSalesId) : ''
+      sales_id: assignedSalesId ? String(assignedSalesId) : '',
     }));
   };
 
-  // Otomatis update tanggal mulai & deadline anggota tim saat tanggal proyek diubah
   const handleProjectDateChange = (field, value) => {
-    setForm(prev => {
+    setForm((prev) => {
       const nextAssignments = { ...prev.assignments };
 
-      Object.keys(nextAssignments).forEach(tmId => {
+      Object.keys(nextAssignments).forEach((tmId) => {
         const assign = { ...nextAssignments[tmId] };
         if (field === 'start_date_project') {
           if (!assign.start_date || assign.start_date === prev.start_date_project) {
@@ -296,23 +215,19 @@ export default function OrderCreate() {
       return {
         ...prev,
         [field]: value,
-        assignments: nextAssignments
+        assignments: nextAssignments,
       };
     });
   };
 
-  const currentCustomer = options.customers.find(c => String(c.id) === String(form.customer_id));
+  const currentCustomer = options.customers.find(
+    (c) => String(c.id) === String(form.customer_id)
+  );
   const customerPics = currentCustomer?.customer_pics || [];
-
-  // Opsi Customer Service selalu menampilkan seluruh CS terdaftar
-  const salesOptions = options.sales.map(s => ({
-    value: s.id,
-    label: s.name
-  }));
 
   const getServiceNamesFromList = (serviceRows) => {
     return serviceRows
-      .map(s => options.services.find(opt => String(opt.id) === String(s.service_id))?.name)
+      .map((s) => options.services.find((opt) => String(opt.id) === String(s.service_id))?.name)
       .filter(Boolean);
   };
 
@@ -320,11 +235,11 @@ export default function OrderCreate() {
     const newServices = [...form.services];
 
     if (field === 'service_id') {
-      const selectedService = options.services.find(s => String(s.id) === String(value));
+      const selectedService = options.services.find((s) => String(s.id) === String(value));
       newServices[index] = {
         ...newServices[index],
         service_id: value,
-        price_deal: selectedService ? selectedService.default_price : ''
+        price_deal: selectedService ? selectedService.default_price : '',
       };
     } else {
       newServices[index] = { ...newServices[index], [field]: value };
@@ -333,20 +248,30 @@ export default function OrderCreate() {
     const svcNames = getServiceNamesFromList(newServices);
     const newKeywords = getRequiredJobKeywords(svcNames);
 
-    setForm(prev => {
+    setForm((prev) => {
       let nextTeamId = prev.team_id;
       let nextAssignments = prev.assignments;
 
       if (nextTeamId) {
-        const currentTeam = options.teams.find(t => String(t.id) === String(nextTeamId));
-        const memberJobs = currentTeam?.team_members?.flatMap((tm) => tm.users?.user_jobs?.map((uj) => uj.jobs?.name) || []) || [];
-        const isTeamValid = newKeywords.length === 0 || memberJobs.some((jn) => newKeywords.some((k) => jn.toLowerCase().includes(k)));
+        const currentTeam = options.teams.find((t) => String(t.id) === String(nextTeamId));
+        const memberJobs =
+          currentTeam?.team_members?.flatMap(
+            (tm) => tm.users?.user_jobs?.map((uj) => uj.jobs?.name) || []
+          ) || [];
+        const isTeamValid =
+          newKeywords.length === 0 ||
+          memberJobs.some((jn) => newKeywords.some((k) => jn.toLowerCase().includes(k)));
 
         if (!isTeamValid) {
           nextTeamId = '';
           nextAssignments = {};
         } else if (currentTeam) {
-          nextAssignments = computeDefaultAssignments(currentTeam, newKeywords, prev.start_date_project, prev.end_date_project);
+          nextAssignments = computeDefaultAssignments(
+            currentTeam,
+            newKeywords,
+            prev.start_date_project,
+            prev.end_date_project
+          );
         }
       }
 
@@ -354,7 +279,7 @@ export default function OrderCreate() {
         ...prev,
         services: newServices,
         team_id: nextTeamId,
-        assignments: nextAssignments
+        assignments: nextAssignments,
       };
     });
   };
@@ -362,7 +287,7 @@ export default function OrderCreate() {
   const addServiceRow = () => {
     setForm({
       ...form,
-      services: [...form.services, { service_id: '', price_deal: '' }]
+      services: [...form.services, { service_id: '', price_deal: '', quantity: 1 }],
     });
   };
 
@@ -372,20 +297,30 @@ export default function OrderCreate() {
     const svcNames = getServiceNamesFromList(newServices);
     const newKeywords = getRequiredJobKeywords(svcNames);
 
-    setForm(prev => {
+    setForm((prev) => {
       let nextTeamId = prev.team_id;
       let nextAssignments = prev.assignments;
 
       if (nextTeamId) {
-        const currentTeam = options.teams.find(t => String(t.id) === String(nextTeamId));
-        const memberJobs = currentTeam?.team_members?.flatMap((tm) => tm.users?.user_jobs?.map((uj) => uj.jobs?.name) || []) || [];
-        const isTeamValid = newKeywords.length === 0 || memberJobs.some((jn) => newKeywords.some((k) => jn.toLowerCase().includes(k)));
+        const currentTeam = options.teams.find((t) => String(t.id) === String(nextTeamId));
+        const memberJobs =
+          currentTeam?.team_members?.flatMap(
+            (tm) => tm.users?.user_jobs?.map((uj) => uj.jobs?.name) || []
+          ) || [];
+        const isTeamValid =
+          newKeywords.length === 0 ||
+          memberJobs.some((jn) => newKeywords.some((k) => jn.toLowerCase().includes(k)));
 
         if (!isTeamValid) {
           nextTeamId = '';
           nextAssignments = {};
         } else if (currentTeam) {
-          nextAssignments = computeDefaultAssignments(currentTeam, newKeywords, prev.start_date_project, prev.end_date_project);
+          nextAssignments = computeDefaultAssignments(
+            currentTeam,
+            newKeywords,
+            prev.start_date_project,
+            prev.end_date_project
+          );
         }
       }
 
@@ -393,7 +328,7 @@ export default function OrderCreate() {
         ...prev,
         services: newServices,
         team_id: nextTeamId,
-        assignments: nextAssignments
+        assignments: nextAssignments,
       };
     });
   };
@@ -401,68 +336,58 @@ export default function OrderCreate() {
   const currentSvcNames = getServiceNamesFromList(form.services);
   const requiredKeywords = getRequiredJobKeywords(currentSvcNames);
 
-  // Opsi tim dengan pencarian berbasis nama tim, nama anggota, dan keahlian
   const teamOptions = options.teams.map((t) => {
-    const memberJobs = t.team_members?.flatMap((tm) => tm.users?.user_jobs?.map((uj) => uj.jobs?.name) || []) || [];
-    const memberNames = t.team_members?.map((tm) => tm.users?.name).filter(Boolean).join(', ') || '';
-    const uniqueJobs = [...new Set(memberJobs)];
-
-    let hasMatch = true;
-    let badge = null;
-    let badgeClassName = '';
-
-    if (requiredKeywords.length > 0) {
-      hasMatch = memberJobs.some((jn) => requiredKeywords.some((k) => jn.toLowerCase().includes(k)));
-      if (hasMatch) {
-        badge = 'Cocok';
-        badgeClassName = 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30';
-      } else {
-        badge = 'Keahlian Tidak Ada';
-        badgeClassName = 'bg-red-500/15 text-red-400 border border-red-500/30';
-      }
-    }
+    const memberJobs =
+      t.team_members?.flatMap((tm) => tm.users?.user_jobs?.map((uj) => uj.jobs?.name) || []) || [];
+    const hasMatch =
+      requiredKeywords.length === 0 ||
+      memberJobs.some((jn) => requiredKeywords.some((k) => jn.toLowerCase().includes(k)));
 
     return {
-      value: t.id,
-      label: t.name,
-      subtext: memberNames ? `Anggota: ${memberNames}` : (uniqueJobs.length > 0 ? `Keahlian: ${uniqueJobs.join(', ')}` : 'Belum ada anggota'),
-      searchText: `${t.name} ${memberNames} ${uniqueJobs.join(' ')}`,
+      id: t.id,
+      name: t.name,
       disabled: requiredKeywords.length > 0 && !hasMatch,
-      badge: badge,
-      badgeClassName: badgeClassName,
+      statusTag:
+        requiredKeywords.length > 0 ? (hasMatch ? ' (Cocok)' : ' (Keahlian Tidak Ada)') : '',
     };
   });
 
   const handleTeamChange = (val) => {
-    setForm(prev => {
-      const selectedTeam = options.teams.find(t => String(t.id) === String(val));
+    setForm((prev) => {
+      const selectedTeam = options.teams.find((t) => String(t.id) === String(val));
       const svcNames = getServiceNamesFromList(prev.services);
       const keywords = getRequiredJobKeywords(svcNames);
 
       return {
         ...prev,
         team_id: val,
-        assignments: selectedTeam ? computeDefaultAssignments(selectedTeam, keywords, prev.start_date_project, prev.end_date_project) : {}
+        assignments: selectedTeam
+          ? computeDefaultAssignments(
+              selectedTeam,
+              keywords,
+              prev.start_date_project,
+              prev.end_date_project
+            )
+          : {},
       };
     });
   };
 
-  // LOGIK HANYA 1 LEAD TIM
   const handleAssignmentChange = (teamMemberId, field, value) => {
-    setForm(prev => {
+    setForm((prev) => {
       const nextAssignments = { ...prev.assignments };
 
       if (field === 'is_lead' && value) {
-        Object.keys(nextAssignments).forEach(tmId => {
+        Object.keys(nextAssignments).forEach((tmId) => {
           nextAssignments[tmId] = {
             ...nextAssignments[tmId],
-            is_lead: false
+            is_lead: false,
           };
         });
       }
 
       const currentAssign = nextAssignments[teamMemberId] || {};
-      let updatedAssign = { ...currentAssign, [field]: value };
+      const updatedAssign = { ...currentAssign, [field]: value };
 
       if (field === 'is_assigned') {
         if (value) {
@@ -481,7 +406,7 @@ export default function OrderCreate() {
 
       return {
         ...prev,
-        assignments: nextAssignments
+        assignments: nextAssignments,
       };
     });
   };
@@ -497,12 +422,12 @@ export default function OrderCreate() {
       return;
     }
 
-    const hasEmptyService = form.services.some(s => !s.service_id || !s.price_deal);
+    const hasEmptyService = form.services.some((s) => !s.service_id || s.price_deal === '');
     if (hasEmptyService) return alert('Harap lengkapi semua layanan dan harganya.');
 
     const assignmentsArray = Object.values(form.assignments)
-      .filter(a => a.is_assigned && a.job_id)
-      .map(a => ({
+      .filter((a) => a.is_assigned && a.job_id)
+      .map((a) => ({
         team_member_id: Number(a.team_member_id),
         job_id: Number(a.job_id),
         is_lead: Boolean(a.is_lead),
@@ -521,14 +446,18 @@ export default function OrderCreate() {
 
     const payload = {
       name: form.name.trim(),
-      customer_id: form.customer_id,
-      pic_id: form.pic_id || null,
-      sales_id: form.sales_id || null, // FIX: Disesuaikan ke sales_id agar dibaca oleh skema DB/Express
-      team_id: form.team_id || null,
-      services: form.services.map(s => ({
+      customer_id: Number(form.customer_id),
+      pic_id: form.pic_id ? Number(form.pic_id) : null,
+      sales_id: isCS
+        ? Number(currentUserId || form.sales_id) || null
+        : form.sales_id
+        ? Number(form.sales_id)
+        : null,
+      team_id: form.team_id ? Number(form.team_id) : null,
+      services: form.services.map((s) => ({
         service_id: Number(s.service_id),
         price_deal: Number(s.price_deal),
-        quantity: 1 
+        quantity: Number(s.quantity || 1),
       })),
       discount_type: form.discount_type,
       discount: Number(form.discount) || 0,
@@ -536,13 +465,19 @@ export default function OrderCreate() {
       start_date_project: form.start_date_project || null,
       end_date_project: form.end_date_project || null,
       notes: form.notes || null,
-      assignments: assignmentsArray
+      assignments: assignmentsArray,
     };
+
+    if (form.payment_terms_days === 'custom') {
+      payload.due_date = form.due_date || null;
+    } else {
+      payload.payment_terms_days = Number(form.payment_terms_days);
+    }
 
     try {
       const res = await fetch('/api/v1/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -572,32 +507,37 @@ export default function OrderCreate() {
     );
   }
 
-  const currentSelectedTeam = options.teams.find(t => String(t.id) === String(form.team_id));
-  const filteredTeamMembers = currentSelectedTeam?.team_members?.filter(tm => {
-    if (!memberSearch) return true;
-    const q = memberSearch.toLowerCase();
-    const nameMatch = tm.users?.name?.toLowerCase().includes(q);
-    const jobsMatch = tm.users?.user_jobs?.some(uj => uj.jobs?.name?.toLowerCase().includes(q));
-    return nameMatch || jobsMatch;
-  }) || [];
+  const currentSelectedTeam = options.teams.find((t) => String(t.id) === String(form.team_id));
+  const filteredTeamMembers =
+    currentSelectedTeam?.team_members?.filter((tm) => {
+      if (!memberSearch) return true;
+      const q = memberSearch.toLowerCase();
+      const nameMatch = tm.users?.name?.toLowerCase().includes(q);
+      const jobsMatch = tm.users?.user_jobs?.some((uj) =>
+        uj.jobs?.name?.toLowerCase().includes(q)
+      );
+      return nameMatch || jobsMatch;
+    }) || [];
 
   return (
     <RoleLayout>
       <Head title="Buat Order Baru" />
 
-      {/* Header */}
       <div className="mb-4 sm:mb-6">
-        <Link href={`${basePath}/orders`} className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-brand-text-muted hover:text-brand-accent transition mb-6">
+        <Link
+          href={`${basePath}/orders`}
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-brand-text-muted hover:text-brand-accent transition mb-6"
+        >
           <ArrowLeft size={16} /> Kembali ke Orders
         </Link>
         <h1 className="text-xl sm:text-2xl font-bold text-brand-text">Buat Order Baru</h1>
-        <p className="text-xs sm:text-sm text-brand-text-muted mt-0.5">Invoice akan otomatis dibuat setelah order tersimpan.</p>
+        <p className="text-xs sm:text-sm text-brand-text-muted mt-0.5">
+          Invoice akan otomatis dibuat setelah order tersimpan.
+        </p>
       </div>
 
-      {/* Main Container Card */}
       <div className="bg-brand-secondary rounded-xl border border-brand-border p-4 sm:p-6 w-full shadow-sm">
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 sm:space-y-6">
-
           {/* Nama Order */}
           <div>
             <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
@@ -617,49 +557,102 @@ export default function OrderCreate() {
 
           {/* Customer & PIC Customer */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-            <CustomSelect
-              label="Customer *"
-              placeholder="Pilih Customer"
-              value={form.customer_id}
-              options={options.customers.map(c => ({ value: c.id, label: c.name }))}
-              onChange={handleCustomerChange}
-              icon={User}
-            />
-            <CustomSelect
-              label="PIC Customer"
-              placeholder="Pilih PIC"
-              value={form.pic_id}
-              options={customerPics.map(p => ({ value: p.id, label: p.name }))}
-              onChange={(val) => setForm({ ...form, pic_id: val })}
-              disabled={!form.customer_id}
-              icon={UserCircle}
-            />
+            <div>
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Customer <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={form.customer_id}
+                onChange={(e) => handleCustomerChange(e.target.value)}
+                className={`w-full bg-brand-primary border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 transition-all ${
+                  errors.customer_id
+                    ? 'border-red-500'
+                    : 'border-brand-border focus:border-brand-accent'
+                }`}
+              >
+                <option value="">
+                  {options.customers.length === 0 && isCS
+                    ? 'Belum ada customer yang Anda tangani'
+                    : 'Pilih Customer'}
+                </option>
+                {options.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              {errors.customer_id && (
+                <p className="text-xs text-red-500 mt-1">{errors.customer_id[0]}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                PIC Customer
+              </label>
+              <select
+                value={form.pic_id}
+                onChange={(e) => setForm({ ...form, pic_id: e.target.value })}
+                disabled={!form.customer_id}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <option value="">Pilih PIC</option>
+                {customerPics.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Customer Service & Tim Pengerjaan */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-            <CustomSelect
-              label="Customer Service"
-              placeholder="Pilih Customer Service"
-              value={form.sales_id}
-              options={salesOptions}
-              onChange={(val) => setForm({ ...form, sales_id: val })}
-              icon={Briefcase}
-            />
-            <CustomSelect
-              label="Tim Pengerjaan"
-              placeholder="Pilih Tim"
-              value={form.team_id}
-              options={teamOptions}
-              onChange={handleTeamChange}
-              icon={Users}
-            />
+            <div>
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Customer Service
+              </label>
+              <select
+                value={form.sales_id}
+                disabled={isCS}
+                onChange={(e) => setForm({ ...form, sales_id: e.target.value })}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all disabled:opacity-70 disabled:cursor-not-allowed"
+              >
+                {!isCS && <option value="">Pilih Customer Service</option>}
+                {options.sales.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Tim Pengerjaan
+              </label>
+              <select
+                value={form.team_id}
+                onChange={(e) => handleTeamChange(e.target.value)}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
+              >
+                <option value="">Pilih Tim</option>
+                {teamOptions.map((t) => (
+                  <option key={t.id} value={t.id} disabled={t.disabled}>
+                    {t.name}
+                    {t.statusTag}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Daftar Layanan */}
           <div className="pt-4 border-t border-brand-border">
             <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
-              <label className="block text-xs sm:text-sm font-bold text-brand-text uppercase sm:normal-case tracking-wider sm:tracking-normal">Daftar Layanan</label>
+              <label className="block text-xs sm:text-sm font-bold text-brand-text uppercase sm:normal-case tracking-wider sm:tracking-normal">
+                Daftar Layanan
+              </label>
               <button
                 type="button"
                 onClick={addServiceRow}
@@ -671,19 +664,47 @@ export default function OrderCreate() {
 
             <div className="space-y-3 sm:space-y-4">
               {form.services.map((svc, index) => (
-                <div key={index} className="flex flex-col sm:flex-row gap-3 sm:gap-4 items-stretch sm:items-end bg-brand-primary/30 p-3.5 sm:p-4 rounded-xl border border-brand-border/60 relative">
+                <div
+                  key={index}
+                  className="flex flex-col sm:flex-row gap-3 sm:gap-4 items-stretch sm:items-end bg-brand-primary/30 p-3.5 sm:p-4 rounded-xl border border-brand-border/60"
+                >
                   <div className="flex-1 w-full">
-                    <CustomSelect
-                      label="Layanan / Service *"
-                      placeholder="Pilih Layanan"
+                    <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                      Layanan / Service <span className="text-red-500">*</span>
+                    </label>
+                    <select
                       value={svc.service_id}
-                      options={options.services.map(s => ({ value: s.id, label: s.name }))}
-                      onChange={(val) => handleServiceChange(index, 'service_id', val)}
-                      icon={Package}
+                      onChange={(e) => handleServiceChange(index, 'service_id', e.target.value)}
+                      className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
+                      required
+                    >
+                      <option value="">Pilih Layanan</option>
+                      {options.services.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="w-full sm:w-24">
+                    <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                      Qty <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={svc.quantity}
+                      onChange={(e) => handleServiceChange(index, 'quantity', e.target.value)}
+                      className="w-full bg-brand-primary border border-brand-border rounded-xl px-3 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
+                      required
                     />
                   </div>
-                  <div className="w-full sm:w-64"> 
-                    <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">Harga Deal (Rp) *</label>
+
+                  <div className="w-full sm:w-56">
+                    <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                      Harga Deal (Rp) <span className="text-red-500">*</span>
+                    </label>
                     <input
                       type="number"
                       min="0"
@@ -694,6 +715,7 @@ export default function OrderCreate() {
                       required
                     />
                   </div>
+
                   <div className="flex justify-end sm:block">
                     <button
                       type="button"
@@ -713,37 +735,47 @@ export default function OrderCreate() {
 
           {/* Tipe Diskon, Nilai Diskon, Pajak */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6 bg-brand-primary/20 p-4 sm:p-5 rounded-xl border border-brand-border mt-4 sm:mt-6">
-            <CustomSelect
-              label="Tipe Diskon"
-              placeholder="Pilih Tipe"
-              value={form.discount_type}
-              options={[
-                { value: 'fixed', label: 'Nominal (Rp)' },
-                { value: 'percent', label: 'Persen (%)' }
-              ]}
-              onChange={(val) => setForm({ ...form, discount_type: val })}
-              icon={Percent}
-            />
             <div>
-              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">Nilai Diskon</label>
-              <input 
-                type="number" 
-                min="0" 
-                value={form.discount} 
-                onChange={(e) => setForm({ ...form, discount: e.target.value })} 
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Tipe Diskon
+              </label>
+              <select
+                value={form.discount_type}
+                onChange={(e) => setForm({ ...form, discount_type: e.target.value })}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
+              >
+                <option value="fixed">Nominal (Rp)</option>
+                <option value="percent">Persen (%)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Nilai Diskon
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={form.discount}
+                onChange={(e) => setForm({ ...form, discount: e.target.value })}
                 placeholder="0"
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all" 
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">Pajak / PPN (%)</label>
-              <input 
-                type="number" 
-                min="0" 
-                value={form.tax_rate} 
-                onChange={(e) => setForm({ ...form, tax_rate: e.target.value })} 
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Pajak / PPN (%)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={form.tax_rate}
+                onChange={(e) => setForm({ ...form, tax_rate: e.target.value })}
                 placeholder="0"
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all" 
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
               />
             </div>
           </div>
@@ -751,24 +783,63 @@ export default function OrderCreate() {
           {/* Mulai Proyek & Selesai Proyek */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
             <div>
-              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">Mulai Proyek</label>
-              <input 
-                type="date" 
-                value={form.start_date_project} 
-                onChange={(e) => handleProjectDateChange('start_date_project', e.target.value)} 
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all" 
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Mulai Proyek
+              </label>
+              <input
+                type="date"
+                value={form.start_date_project}
+                onChange={(e) => handleProjectDateChange('start_date_project', e.target.value)}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">Selesai Proyek</label>
-              <input 
-                type="date" 
-                value={form.end_date_project} 
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Selesai Proyek
+              </label>
+              <input
+                type="date"
+                value={form.end_date_project}
                 min={form.start_date_project || undefined}
-                onChange={(e) => handleProjectDateChange('end_date_project', e.target.value)} 
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all" 
+                onChange={(e) => handleProjectDateChange('end_date_project', e.target.value)}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
               />
             </div>
+          </div>
+
+          {/* Termin / Jatuh Tempo Invoice */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+            <div>
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Termin / Jatuh Tempo Invoice
+              </label>
+              <select
+                value={form.payment_terms_days}
+                onChange={(e) => setForm({ ...form, payment_terms_days: e.target.value })}
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
+              >
+                <option value="7">7 Hari</option>
+                <option value="14">14 Hari (Default)</option>
+                <option value="30">30 Hari</option>
+                <option value="45">45 Hari</option>
+                <option value="60">60 Hari</option>
+                <option value="custom">Pilih Tanggal Manual</option>
+              </select>
+            </div>
+
+            {form.payment_terms_days === 'custom' && (
+              <div>
+                <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                  Tanggal Jatuh Tempo Custom
+                </label>
+                <input
+                  type="date"
+                  value={form.due_date}
+                  onChange={(e) => setForm({ ...form, due_date: e.target.value })}
+                  className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
+                />
+              </div>
+            )}
           </div>
 
           {/* Tim Assignments */}
@@ -783,11 +854,13 @@ export default function OrderCreate() {
                     Pilih anggota tim yang ditugaskan untuk pengerjaan proyek ini.
                   </p>
                 </div>
-                
+
                 <div className="flex items-center gap-3">
-                  {/* Search Bar Anggota Tim */}
                   <div className="relative w-full sm:w-56">
-                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-text-muted" />
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-text-muted"
+                    />
                     <input
                       type="text"
                       value={memberSearch}
@@ -807,9 +880,11 @@ export default function OrderCreate() {
                   </div>
 
                   <div className="text-xs text-brand-text-muted shrink-0">
-                    Ditugaskan: <span className="font-semibold text-brand-accent">
-                      {Object.values(form.assignments).filter(a => a.is_assigned).length}
-                    </span> dari {Object.keys(form.assignments).length} anggota
+                    Ditugaskan:{' '}
+                    <span className="font-semibold text-brand-accent">
+                      {Object.values(form.assignments).filter((a) => a.is_assigned).length}
+                    </span>{' '}
+                    dari {Object.keys(form.assignments).length} anggota
                   </div>
                 </div>
               </div>
@@ -840,11 +915,24 @@ export default function OrderCreate() {
                               <input
                                 type="checkbox"
                                 checked={isAssigned}
-                                onChange={(e) => handleAssignmentChange(tm.id, 'is_assigned', e.target.checked)}
+                                onChange={(e) =>
+                                  handleAssignmentChange(tm.id, 'is_assigned', e.target.checked)
+                                }
                                 className="w-4 h-4 rounded border-brand-border text-brand-accent focus:ring-brand-accent cursor-pointer shrink-0"
                               />
-                              <span className={`text-xs sm:text-sm font-semibold flex items-center gap-1.5 ${isAssigned ? 'text-brand-text' : 'text-brand-text-muted'}`}>
-                                <User size={15} className={isAssigned ? 'text-brand-accent shrink-0' : 'text-brand-text-muted shrink-0'} />
+                              <span
+                                className={`text-xs sm:text-sm font-semibold flex items-center gap-1.5 ${
+                                  isAssigned ? 'text-brand-text' : 'text-brand-text-muted'
+                                }`}
+                              >
+                                <User
+                                  size={15}
+                                  className={
+                                    isAssigned
+                                      ? 'text-brand-accent shrink-0'
+                                      : 'text-brand-text-muted shrink-0'
+                                  }
+                                />
                                 <span>{tm.users?.name}</span>
                                 {userJobs.length === 0 && (
                                   <span className="text-[11px] text-red-500 font-normal flex items-center gap-1">
@@ -869,10 +957,14 @@ export default function OrderCreate() {
                               <input
                                 type="checkbox"
                                 checked={assign.is_lead || false}
-                                onChange={(e) => handleAssignmentChange(tm.id, 'is_lead', e.target.checked)}
+                                onChange={(e) =>
+                                  handleAssignmentChange(tm.id, 'is_lead', e.target.checked)
+                                }
                                 className="w-4 h-4 rounded border-brand-border text-amber-500 focus:ring-amber-500 cursor-pointer shrink-0"
                               />
-                              <span className="text-xs font-semibold text-brand-text-muted">Lead Tim</span>
+                              <span className="text-xs font-semibold text-brand-text-muted">
+                                Lead Tim
+                              </span>
                             </label>
                           )}
                         </div>
@@ -880,14 +972,24 @@ export default function OrderCreate() {
                         {isAssigned ? (
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                             <div>
-                              <CustomSelect
-                                label="Posisi / Job *"
-                                placeholder="— Pilih Job —"
+                              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                                Posisi / Job <span className="text-red-500">*</span>
+                              </label>
+                              <select
                                 value={assign.job_id || ''}
-                                options={userJobs.map(uj => ({ value: uj.job_id, label: uj.jobs?.name }))}
-                                onChange={(val) => handleAssignmentChange(tm.id, 'job_id', val)}
+                                onChange={(e) =>
+                                  handleAssignmentChange(tm.id, 'job_id', e.target.value)
+                                }
                                 disabled={userJobs.length === 0}
-                              />
+                                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3 py-2.5 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 disabled:opacity-50"
+                              >
+                                <option value="">— Pilih Job —</option>
+                                {userJobs.map((uj) => (
+                                  <option key={uj.job_id} value={uj.job_id}>
+                                    {uj.jobs?.name}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
 
                             <div>
@@ -896,7 +998,13 @@ export default function OrderCreate() {
                               </label>
                               <select
                                 value={assign.phase_order || 1}
-                                onChange={(e) => handleAssignmentChange(tm.id, 'phase_order', Number(e.target.value))}
+                                onChange={(e) =>
+                                  handleAssignmentChange(
+                                    tm.id,
+                                    'phase_order',
+                                    Number(e.target.value)
+                                  )
+                                }
                                 className="w-full bg-brand-primary border border-brand-border rounded-xl px-3 py-2.5 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
                               >
                                 <option value={1}>Fase 1 (Mulai Pertama)</option>
@@ -917,7 +1025,9 @@ export default function OrderCreate() {
                                   value={assign.start_date || ''}
                                   min={form.start_date_project || undefined}
                                   max={assign.end_date || form.end_date_project || undefined}
-                                  onChange={(e) => handleAssignmentChange(tm.id, 'start_date', e.target.value)}
+                                  onChange={(e) =>
+                                    handleAssignmentChange(tm.id, 'start_date', e.target.value)
+                                  }
                                   className="w-full bg-brand-primary border border-brand-border rounded-xl px-2.5 py-2 text-xs text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
                                 />
                               </div>
@@ -930,7 +1040,9 @@ export default function OrderCreate() {
                                   value={assign.end_date || ''}
                                   min={assign.start_date || form.start_date_project || undefined}
                                   max={form.end_date_project || undefined}
-                                  onChange={(e) => handleAssignmentChange(tm.id, 'end_date', e.target.value)}
+                                  onChange={(e) =>
+                                    handleAssignmentChange(tm.id, 'end_date', e.target.value)
+                                  }
                                   className="w-full bg-brand-primary border border-brand-border rounded-xl px-2.5 py-2 text-xs text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
                                 />
                               </div>
@@ -938,7 +1050,7 @@ export default function OrderCreate() {
                           </div>
                         ) : (
                           <p className="text-xs text-brand-text-muted italic py-1">
-                            Anggota ini tidak diikutsertakan dalam pengerjaan order ini. Centang "Tugaskan" di atas jika ingin menyertakannya.
+                            Anggota ini tidak diikutsertakan dalam pengerjaan order ini. Centang di atas jika ingin menyertakannya.
                           </p>
                         )}
                       </div>
@@ -952,12 +1064,15 @@ export default function OrderCreate() {
           {/* Catatan Tambahan & Summary Order */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 pt-4 sm:pt-6 border-t border-brand-border">
             <div>
-              <textarea 
-                rows={4} 
-                value={form.notes} 
-                onChange={(e) => setForm({ ...form, notes: e.target.value })} 
-                placeholder="Catatan..." 
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all resize-none" 
+              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                Catatan
+              </label>
+              <textarea
+                rows={4}
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                placeholder="Catatan..."
+                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all resize-none"
               />
             </div>
 
@@ -983,15 +1098,15 @@ export default function OrderCreate() {
 
           {/* Form Actions */}
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 pt-4 sm:pt-6 border-t border-brand-border">
-            <Link 
-              href={`${basePath}/orders`} 
+            <Link
+              href={`${basePath}/orders`}
               className="w-full sm:w-auto text-center bg-brand-muted text-brand-text px-6 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition"
             >
               Batal
             </Link>
-            <button 
-              type="submit" 
-              disabled={submitting} 
+            <button
+              type="submit"
+              disabled={submitting}
               className="w-full sm:w-auto justify-center bg-brand-accent text-brand-primary px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition disabled:opacity-50 shadow-sm"
             >
               {submitting ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}

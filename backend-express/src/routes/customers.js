@@ -1,521 +1,523 @@
 import { Router } from 'express';
-import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { createAuditLog } from '../lib/auditHelper.js';
 
 export const customersRouter = Router();
 
-// GET /api/v1/customers
-customersRouter.get('/', async (req, res, next) => {
-  try {
-    const { search } = req.query;
-    const userRole = req.header('X-User-Role');
-    const userId = req.header('X-User-Id');
+const safeSerialize = (obj) =>
+  JSON.parse(
+    JSON.stringify(obj, (_key, value) => {
+      if (typeof value === 'bigint') return value.toString();
+      if (value && typeof value === 'object' && value.constructor?.name === 'Decimal') {
+        return Number(value);
+      }
+      return value;
+    })
+  );
 
-    const where = { deleted_at: null };
-    
-    // CS hanya melihat customer yang ditangani sendiri
-    if (userRole === 'CS' && userId) {
-      where.sales_id = BigInt(userId);
+function getCsContext(req) {
+  const userRole = String(req.header('X-User-Role') || '').trim().toUpperCase();
+  const rawUserId = req.header('X-User-Id');
+  const isCS = ['CS', 'CUSTOMER SERVICE', 'CUSTOMER_SERVICE'].includes(userRole);
+  const userId = rawUserId && /^\d+$/.test(String(rawUserId)) ? BigInt(rawUserId) : null;
+  return { isCS, userId };
+}
+
+// ============ OPTIONS SALES ============
+customersRouter.get('/options/sales', async (req, res, next) => {
+  try {
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
     }
 
-    if (search) {
-      where.OR = [
-        { name: { contains: search } },
-        { email: { contains: search } },
-        { phone: { contains: search } },
+    const where = {
+      deleted_at: null,
+      status: 'active',
+      roles: { name: { in: ['CS', 'Customer Service', 'cs'] } },
+    };
+
+    if (isCS) {
+      where.id = userId;
+    }
+
+    const data = await prisma.users.findMany({
+      where,
+      select: { id: true, name: true, email: true },
+      orderBy: { name: 'asc' },
+    });
+
+    res.json({ success: true, data: safeSerialize(data) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============ GET LIST CUSTOMERS ============
+customersRouter.get('/', async (req, res, next) => {
+  try {
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
+    }
+
+    const { search = '' } = req.query;
+    const where = { deleted_at: null };
+
+    // CS hanya melihat customer yang dia tangani sendiri
+    if (isCS) {
+      where.sales_id = userId;
+    }
+
+    if (search && String(search).trim()) {
+      const q = String(search).trim();
+      where.AND = [
+        {
+          OR: [
+            { name: { contains: q } },
+            { email: { contains: q } },
+            { phone: { contains: q } },
+          ],
+        },
       ];
     }
 
     const customers = await prisma.customers.findMany({
       where,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        address: true,
-        notes: true,
-        sales_id: true,
-        created_at: true,
+      include: {
         sales_user: { select: { id: true, name: true, email: true } },
-        _count: { select: { orders: true } },
+        customer_pics: {
+          where: { deleted_at: null },
+          orderBy: [{ is_primary: 'desc' }, { created_at: 'desc' }],
+        },
+        _count: {
+          select: {
+            orders: true,
+            invoices: true,
+            customer_pics: true,
+          },
+        },
       },
       orderBy: { created_at: 'desc' },
     });
 
-    const data = customers.map((c) => ({
-      id: c.id,
-      name: c.name,
-      email: c.email,
-      phone: c.phone,
-      address: c.address,
-      notes: c.notes,
-      sales_id: c.sales_id,
-      customer_service_id: c.sales_id,
-      sales_name: c.sales_user?.name || null,
-      sales_email: c.sales_user?.email || null,
-      customer_service_name: c.sales_user?.name || null,
-      customer_service_email: c.sales_user?.email || null,
-      order_count: c._count.orders,
-      created_at: c.created_at,
-    }));
-
-    res.json({ success: true, data });
-  } catch (err) { next(err); }
+    res.json({ success: true, data: safeSerialize(customers) });
+  } catch (err) {
+    next(err);
+  }
 });
 
-// GET /api/v1/customers/customer-service/options
-customersRouter.get(['/customer-service/options', '/sales/options'], async (_req, res, next) => {
-  try {
-    const salesUsers = await prisma.users.findMany({
-      where: {
-        deleted_at: null,
-        status: 'active',
-        roles: { name: { in: ['CS'] } },
-      },
-      select: { id: true, name: true, email: true },
-      orderBy: { name: 'asc' },
-    });
-    res.json({ success: true, data: salesUsers });
-  } catch (err) { next(err); }
-});
-
-// GET /api/v1/customers/:id
+// ============ GET DETAIL CUSTOMER ============
 customersRouter.get('/:id', async (req, res, next) => {
   try {
-    const userRole = req.header('X-User-Role');
-    const userId = req.header('X-User-Id');
-    const where = { id: BigInt(req.params.id), deleted_at: null };
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
+    }
 
-    // CS hanya melihat customer yang ditangani sendiri
-    if (userRole === 'CS' && userId) {
-      where.sales_id = BigInt(userId);
+    const where = { id: BigInt(req.params.id), deleted_at: null };
+    if (isCS) {
+      where.sales_id = userId;
     }
 
     const customer = await prisma.customers.findFirst({
       where,
-      select: {
-        id: true, name: true, email: true, phone: true,
-        address: true, notes: true, sales_id: true, created_at: true,
+      include: {
         sales_user: { select: { id: true, name: true, email: true } },
-
-        // ✅ PERBAIKAN: Ambil semua PIC non-deleted (termasuk yang is_active = false)
         customer_pics: {
           where: { deleted_at: null },
-          select: {
-            id: true, name: true, position: true,
-            email: true, phone: true,
-            is_primary: true, is_active: true,
-          },
-          orderBy: [{ is_primary: 'desc' }, { name: 'asc' }],
+          orderBy: [{ is_primary: 'desc' }, { created_at: 'desc' }],
         },
-
         orders: {
           where: { deleted_at: null },
-          select: {
-            id: true, order_number: true, status: true,
-            payment_status: true, grand_total: true, created_at: true,
-          },
           orderBy: { created_at: 'desc' },
-          take: 10,
+        },
+        invoices: {
+          where: { deleted_at: null },
+          orderBy: { created_at: 'desc' },
         },
       },
     });
-    if (!customer) return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
 
-    res.json({
-      success: true,
-      data: {
-        id: customer.id,
-        name: customer.name,
-        email: customer.email,
-        phone: customer.phone,
-        address: customer.address,
-        notes: customer.notes,
-        sales_id: customer.sales_id,
-        customer_service_id: customer.sales_id,
-        sales_name: customer.sales_user?.name || null,
-        sales_email: customer.sales_user?.email || null,
-        customer_service_name: customer.sales_user?.name || null,
-        customer_service_email: customer.sales_user?.email || null,
-        created_at: customer.created_at,
-        pics: customer.customer_pics || [],
-        orders: customer.orders,
-      },
-    });
-  } catch (err) { next(err); }
-});
-
-// POST /api/v1/customers
-const createSchema = z.object({
-  name: z.string().min(2).max(255),
-  email: z.string().email().max(255),
-  phone: z.string().max(30).optional().nullable(),
-  address: z.string().optional().nullable(),
-  notes: z.string().optional().nullable(),
-  customer_service_id: z.coerce.number().int().positive().optional().nullable(),
-  sales_id: z.coerce.number().int().positive().optional().nullable(),
-});
-
-customersRouter.post('/', async (req, res, next) => {
-  try {
-    const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(422).json({
-        success: false,
-        message: 'Validasi gagal',
-        errors: parsed.error.flatten().fieldErrors,
-      });
-    }
-
-    const { name, email, phone, address, notes } = parsed.data;
-    const sales_id = parsed.data.customer_service_id ?? parsed.data.sales_id;
-
-    const existing = await prisma.customers.findUnique({ where: { email } });
-
-    if (existing && !existing.deleted_at) {
-      return res.status(409).json({ success: false, message: 'Email customer sudah terdaftar' });
-    }
-
-    const payload = {
-      name,
-      email,
-      phone: phone || null,
-      address: address || null,
-      notes: notes || null,
-      sales_id: sales_id ? BigInt(sales_id) : null,
-    };
-
-    let customer;
-    if (existing && existing.deleted_at) {
-      customer = await prisma.customers.update({
-        where: { id: existing.id },
-        data: { ...payload, deleted_at: null },
-        select: { id: true, name: true, email: true, phone: true, address: true, notes: true, sales_id: true, created_at: true },
-      });
-    } else {
-      customer = await prisma.customers.create({
-        data: payload,
-        select: { id: true, name: true, email: true, phone: true, address: true, notes: true, sales_id: true, created_at: true },
-      });
-    }
-
-    // Audit log
-    const userId = req.headers['x-user-id'];
-    const detailText = `Menambahkan customer baru.
-Nama: ${name}
-Email: ${email}
-Telepon: ${phone || '-'}${address ? '\nAlamat: ' + address : ''}${sales_id ? '\nCustomer Service ID: ' + sales_id : ''}`;
-    
-    await createAuditLog({
-      userId,
-      action: 'CREATE',
-      entityType: 'Customer',
-      entityId: customer.id,
-      module: 'Customers',
-      details: detailText,
-      data: { name, email, phone, address, sales_id },
-      req,
-    });
-
-    res.status(201).json({ success: true, data: customer, message: 'Customer berhasil dibuat' });
-  } catch (err) { next(err); }
-});
-
-// PUT /api/v1/customers/:id
-const updateSchema = z.object({
-  name: z.string().min(2).max(255).optional(),
-  email: z.string().email().max(255).optional(),
-  phone: z.string().max(30).optional().nullable(),
-  address: z.string().optional().nullable(),
-  notes: z.string().optional().nullable(),
-  customer_service_id: z.coerce.number().int().positive().optional().nullable(),
-  sales_id: z.coerce.number().int().positive().optional().nullable(),
-  primary_pic_id: z.coerce.number().int().positive().optional().nullable(),
-});
-
-customersRouter.put('/:id', async (req, res, next) => {
-  try {
-    const parsed = updateSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(422).json({
-        success: false,
-        message: 'Validasi gagal',
-        errors: parsed.error.flatten().fieldErrors,
-      });
-    }
-
-    const id = BigInt(req.params.id);
-    const userRole = req.header('X-User-Role');
-    const userId = req.header('X-User-Id');
-    const where = { id, deleted_at: null };
-    if (userRole === 'CS' && userId) {
-      where.sales_id = BigInt(userId);
-    }
-
-    const existing = await prisma.customers.findFirst({ where });
-    if (!existing) return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
-
-    if (parsed.data.email && parsed.data.email !== existing.email) {
-      const dup = await prisma.customers.findUnique({ where: { email: parsed.data.email } });
-      if (dup && dup.id.toString() !== id.toString() && !dup.deleted_at) {
-        return res.status(409).json({ success: false, message: 'Email customer sudah dipakai' });
-      }
-    }
-
-    const data = { ...parsed.data };
-    const primaryPicId = data.primary_pic_id;
-    delete data.primary_pic_id;
-
-    if (data.customer_service_id !== undefined && data.sales_id === undefined) {
-      data.sales_id = data.customer_service_id;
-    }
-    delete data.customer_service_id;
-    if (data.sales_id !== undefined) {
-      data.sales_id = data.sales_id ? BigInt(data.sales_id) : null;
-    }
-
-    // ✅ Update Primary PIC jika dikirimkan dari modal Edit Customer
-    if (primaryPicId !== undefined) {
-      await prisma.customer_pics.updateMany({
-        where: { customer_id: id, deleted_at: null },
-        data: { is_primary: false },
-      });
-      if (primaryPicId) {
-        await prisma.customer_pics.updateMany({
-          where: { id: BigInt(primaryPicId), customer_id: id, deleted_at: null },
-          data: { is_primary: true },
-        });
-      }
-    }
-
-    const customer = await prisma.customers.update({
-      where: { id },
-      data,
-      select: { id: true, name: true, email: true, phone: true, address: true, notes: true, sales_id: true, created_at: true },
-    });
-
-    // Audit log
-    const auditUserId = req.headers['x-user-id'];
-    const changes = [];
-    if (parsed.data.name && parsed.data.name !== existing.name) changes.push(`Nama: "${existing.name}" → "${parsed.data.name}"`);
-    if (parsed.data.email && parsed.data.email !== existing.email) changes.push(`Email: "${existing.email}" → "${parsed.data.email}"`);
-    if (parsed.data.phone !== undefined && parsed.data.phone !== existing.phone) changes.push(`Telepon: "${existing.phone || '-'}" → "${parsed.data.phone || '-'}"`);
-    if (parsed.data.address !== undefined && parsed.data.address !== existing.address) changes.push(`Alamat: "${existing.address || '-'}" → "${parsed.data.address || '-'}"`);
-
-    const detailText = changes.length > 0 
-      ? `Mengedit customer ${existing.name}.\n${changes.join('\n')}`
-      : `Mengedit customer ${existing.name}`;
-    
-    await createAuditLog({
-      userId: auditUserId,
-      action: 'UPDATE',
-      entityType: 'Customer',
-      entityId: id,
-      module: 'Customers',
-      details: detailText,
-      data: { changes },
-      req,
-    });
-
-    res.json({ success: true, data: customer, message: 'Customer berhasil diupdate' });
-  } catch (err) { next(err); }
-});
-
-// DELETE /api/v1/customers/:id
-customersRouter.delete('/:id', async (req, res, next) => {
-  try {
-    const id = BigInt(req.params.id);
-    const customer = await prisma.customers.findFirst({ where: { id, deleted_at: null } });
-    if (!customer) return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
-
-    const orderCount = await prisma.orders.count({ where: { customer_id: id, deleted_at: null } });
-    if (orderCount > 0) {
-      return res.status(400).json({
-        success: false,
-        message: `Customer masih punya ${orderCount} order. Tidak bisa dihapus.`,
-      });
-    }
-
-    await prisma.customers.update({ where: { id }, data: { deleted_at: new Date() } });
-
-    // Audit log
-    const userId = req.headers['x-user-id'];
-    const detailText = `Menghapus customer ${customer.name}.
-Email: ${customer.email}
-Telepon: ${customer.phone || '-'}${customer.address ? '\nAlamat: ' + address : ''}`;
-    
-    await createAuditLog({
-      userId,
-      action: 'DELETE',
-      entityType: 'Customer',
-      entityId: id,
-      module: 'Customers',
-      details: detailText,
-      data: { name: customer.name, email: customer.email, phone: customer.phone, address: customer.address },
-      req,
-    });
-
-    res.json({ success: true, message: 'Customer berhasil dihapus' });
-  } catch (err) { next(err); }
-});
-
-// ============================================================
-// ✅ CUSTOMER PIC ENDPOINTS
-// ============================================================
-
-const picSchema = z.object({
-  name: z.string().min(2).max(255),
-  position: z.string().max(100).optional().nullable(),
-  email: z.string().email().max(255).optional().nullable(),
-  phone: z.string().max(30).optional().nullable(),
-  is_primary: z.boolean().optional().default(false),
-  is_active: z.boolean().optional().default(true),
-});
-
-// POST /api/v1/customers/:id/pics
-customersRouter.post('/:id/pics', async (req, res, next) => {
-  try {
-    const customerId = BigInt(req.params.id);
-
-    const customer = await prisma.customers.findFirst({
-      where: { id: customerId, deleted_at: null },
-    });
     if (!customer) {
       return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
     }
 
-    const parsed = picSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(422).json({
-        success: false,
-        message: 'Validasi gagal',
-        errors: parsed.error.flatten().fieldErrors,
-      });
+    res.json({ success: true, data: safeSerialize(customer) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============ CREATE CUSTOMER ============
+customersRouter.post('/', async (req, res, next) => {
+  try {
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
     }
 
-    const { name, position, email, phone, is_primary, is_active } = parsed.data;
+    const { name, email, phone, address, notes, sales_id, pics } = req.body || {};
 
-    if (is_primary) {
-      await prisma.customer_pics.updateMany({
-        where: { customer_id: customerId, is_primary: true, deleted_at: null },
-        data: { is_primary: false },
-      });
+    if (!name || !String(name).trim()) {
+      return res.status(422).json({ success: false, message: 'Nama customer wajib diisi' });
+    }
+    if (!email || !String(email).trim()) {
+      return res.status(422).json({ success: false, message: 'Email customer wajib diisi' });
     }
 
-    const pic = await prisma.customer_pics.create({
-      data: {
-        customer_id: customerId,
-        name,
-        position: position || null,
-        email: email || null,
-        phone: phone || null,
-        is_primary: is_primary || false,
-        is_active: is_active ?? true,
-      },
-      select: {
-        id: true, name: true, position: true,
-        email: true, phone: true, is_primary: true, is_active: true,
-      },
+    const cleanEmail = String(email).trim().toLowerCase();
+    const duplicate = await prisma.customers.findFirst({
+      where: { email: cleanEmail },
     });
+    if (duplicate) {
+      return res.status(409).json({ success: false, message: 'Email customer sudah terdaftar' });
+    }
 
-    const detailText = `Menambahkan PIC ke customer ${customer.name}.
-Nama PIC: ${name}
-Posisi: ${position || '-'}
-Email: ${email || '-'}
-Telepon: ${phone || '-'}`;
+    // Jika yang membuat adalah CS, paksa sales_id = userId sendiri
+    const effectiveSalesId = isCS
+      ? userId
+      : sales_id && /^\d+$/.test(String(sales_id))
+      ? BigInt(sales_id)
+      : null;
+
+    const created = await prisma.$transaction(async (tx) => {
+      const cust = await tx.customers.create({
+        data: {
+          name: String(name).trim(),
+          email: cleanEmail,
+          phone: phone ? String(phone).trim() : null,
+          address: address ? String(address).trim() : null,
+          notes: notes ? String(notes).trim() : null,
+          sales_id: effectiveSalesId,
+        },
+      });
+
+      if (Array.isArray(pics) && pics.length > 0) {
+        for (const p of pics) {
+          if (!p?.name || !String(p.name).trim()) continue;
+          await tx.customer_pics.create({
+            data: {
+              customer_id: cust.id,
+              name: String(p.name).trim(),
+              position: p.position ? String(p.position).trim() : null,
+              email: p.email ? String(p.email).trim() : null,
+              phone: p.phone ? String(p.phone).trim() : null,
+              is_primary: Boolean(p.is_primary),
+              is_active: p.is_active !== undefined ? Boolean(p.is_active) : true,
+              notes: p.notes ? String(p.notes).trim() : null,
+            },
+          });
+        }
+      }
+
+      return tx.customers.findUnique({
+        where: { id: cust.id },
+        include: {
+          sales_user: { select: { id: true, name: true, email: true } },
+          customer_pics: { where: { deleted_at: null } },
+        },
+      });
+    });
 
     await createAuditLog({
       action: 'CREATE',
-      entityType: 'CustomerPIC',
-      entityId: pic.id,
+      entityType: 'Customer',
+      entityId: created.id,
       module: 'Customers',
-      details: detailText,
-      data: { customer: customer.name, pic_name: name, position, email, phone },
+      details: `Menambahkan customer baru: ${created.name} (${created.email})`,
+      data: { name: created.name, email: created.email, sales_id: effectiveSalesId?.toString() || null },
       req,
     });
 
-    res.status(201).json({ success: true, data: pic, message: 'PIC berhasil ditambahkan' });
-  } catch (err) { next(err); }
+    res.status(201).json({
+      success: true,
+      data: safeSerialize(created),
+      message: 'Customer berhasil ditambahkan',
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
-// ✅ TAMBAHAN BARU: PUT /api/v1/customers/:id/pics/:picId (Update / Toggle Status PIC)
-const updatePicSchema = z.object({
-  name: z.string().min(2).max(255).optional(),
-  position: z.string().max(100).optional().nullable(),
-  email: z.string().email().max(255).optional().nullable(),
-  phone: z.string().max(30).optional().nullable(),
-  is_primary: z.boolean().optional(),
-  is_active: z.boolean().optional(),
+// ============ UPDATE CUSTOMER ============
+customersRouter.put('/:id', async (req, res, next) => {
+  try {
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
+    }
+
+    const id = BigInt(req.params.id);
+    const existing = await prisma.customers.findFirst({
+      where: { id, deleted_at: null },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
+    }
+
+    if (isCS && existing.sales_id !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Anda tidak memiliki akses untuk mengedit customer ini',
+      });
+    }
+
+    const { name, email, phone, address, notes, sales_id } = req.body || {};
+
+    if (name !== undefined && !String(name).trim()) {
+      return res.status(422).json({ success: false, message: 'Nama customer wajib diisi' });
+    }
+
+    let cleanEmail;
+    if (email !== undefined) {
+      cleanEmail = String(email).trim().toLowerCase();
+      if (!cleanEmail) {
+        return res.status(422).json({ success: false, message: 'Email customer wajib diisi' });
+      }
+      const dup = await prisma.customers.findFirst({
+        where: { email: cleanEmail, NOT: { id } },
+      });
+      if (dup) {
+        return res.status(409).json({ success: false, message: 'Email customer sudah digunakan' });
+      }
+    }
+
+    const updateData = {
+      updated_at: new Date(),
+    };
+    if (name !== undefined) updateData.name = String(name).trim();
+    if (cleanEmail !== undefined) updateData.email = cleanEmail;
+    if (phone !== undefined) updateData.phone = phone ? String(phone).trim() : null;
+    if (address !== undefined) updateData.address = address ? String(address).trim() : null;
+    if (notes !== undefined) updateData.notes = notes ? String(notes).trim() : null;
+
+    // CS tidak boleh memindahkan customer ke CS lain
+    if (isCS) {
+      updateData.sales_id = userId;
+    } else if (sales_id !== undefined) {
+      updateData.sales_id =
+        sales_id && /^\d+$/.test(String(sales_id)) ? BigInt(sales_id) : null;
+    }
+
+    const updated = await prisma.customers.update({
+      where: { id },
+      data: updateData,
+      include: {
+        sales_user: { select: { id: true, name: true, email: true } },
+        customer_pics: { where: { deleted_at: null } },
+      },
+    });
+
+    await createAuditLog({
+      action: 'UPDATE',
+      entityType: 'Customer',
+      entityId: id,
+      module: 'Customers',
+      details: `Mengedit customer: "${existing.name}" → "${updated.name}"`,
+      data: { name: updated.name, email: updated.email },
+      req,
+    });
+
+    res.json({
+      success: true,
+      data: safeSerialize(updated),
+      message: 'Customer berhasil diperbarui',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============ DELETE CUSTOMER ============
+customersRouter.delete('/:id', async (req, res, next) => {
+  try {
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
+    }
+
+    const id = BigInt(req.params.id);
+    const existing = await prisma.customers.findFirst({
+      where: { id, deleted_at: null },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
+    }
+
+    if (isCS && existing.sales_id !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Anda tidak memiliki akses untuk menghapus customer ini',
+      });
+    }
+
+    await prisma.customers.update({
+      where: { id },
+      data: { deleted_at: new Date() },
+    });
+
+    await createAuditLog({
+      action: 'DELETE',
+      entityType: 'Customer',
+      entityId: id,
+      module: 'Customers',
+      details: `Menghapus customer: ${existing.name} (${existing.email})`,
+      data: { name: existing.name, email: existing.email },
+      req,
+    });
+
+    res.json({ success: true, message: 'Customer berhasil dihapus' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============ CUSTOMER PICS SUB-ROUTES ============
+async function assertCustomerAccess(req, customerId) {
+  const { isCS, userId } = getCsContext(req);
+  if (isCS && !userId) return { errorStatus: 403, message: 'Identitas CS tidak valid' };
+
+  const customer = await prisma.customers.findFirst({
+    where: { id: customerId, deleted_at: null },
+  });
+  if (!customer) return { errorStatus: 404, message: 'Customer tidak ditemukan' };
+  if (isCS && customer.sales_id !== userId) {
+    return { errorStatus: 403, message: 'Anda tidak memiliki akses ke customer ini' };
+  }
+  return { customer };
+}
+
+customersRouter.get('/:id/pics', async (req, res, next) => {
+  try {
+    const customerId = BigInt(req.params.id);
+    const check = await assertCustomerAccess(req, customerId);
+    if (check.errorStatus) {
+      return res.status(check.errorStatus).json({ success: false, message: check.message });
+    }
+
+    const pics = await prisma.customer_pics.findMany({
+      where: { customer_id: customerId, deleted_at: null },
+      orderBy: [{ is_primary: 'desc' }, { created_at: 'desc' }],
+    });
+
+    res.json({ success: true, data: safeSerialize(pics) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+customersRouter.post('/:id/pics', async (req, res, next) => {
+  try {
+    const customerId = BigInt(req.params.id);
+    const check = await assertCustomerAccess(req, customerId);
+    if (check.errorStatus) {
+      return res.status(check.errorStatus).json({ success: false, message: check.message });
+    }
+
+    const { name, position, email, phone, is_primary, is_active, notes } = req.body || {};
+    if (!name || !String(name).trim()) {
+      return res.status(422).json({ success: false, message: 'Nama PIC wajib diisi' });
+    }
+
+    const pic = await prisma.$transaction(async (tx) => {
+      if (is_primary) {
+        await tx.customer_pics.updateMany({
+          where: { customer_id: customerId, deleted_at: null },
+          data: { is_primary: false },
+        });
+      }
+
+      return tx.customer_pics.create({
+        data: {
+          customer_id: customerId,
+          name: String(name).trim(),
+          position: position ? String(position).trim() : null,
+          email: email ? String(email).trim() : null,
+          phone: phone ? String(phone).trim() : null,
+          is_primary: Boolean(is_primary),
+          is_active: is_active !== undefined ? Boolean(is_active) : true,
+          notes: notes ? String(notes).trim() : null,
+        },
+      });
+    });
+
+    res.status(201).json({
+      success: true,
+      data: safeSerialize(pic),
+      message: 'PIC berhasil ditambahkan',
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 customersRouter.put('/:id/pics/:picId', async (req, res, next) => {
   try {
     const customerId = BigInt(req.params.id);
     const picId = BigInt(req.params.picId);
+    const check = await assertCustomerAccess(req, customerId);
+    if (check.errorStatus) {
+      return res.status(check.errorStatus).json({ success: false, message: check.message });
+    }
 
     const existingPic = await prisma.customer_pics.findFirst({
       where: { id: picId, customer_id: customerId, deleted_at: null },
     });
-
     if (!existingPic) {
       return res.status(404).json({ success: false, message: 'PIC tidak ditemukan' });
     }
 
-    const parsed = updatePicSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(422).json({
-        success: false,
-        message: 'Validasi gagal',
-        errors: parsed.error.flatten().fieldErrors,
-      });
-    }
+    const { name, position, email, phone, is_primary, is_active, notes } = req.body || {};
 
-    if (parsed.data.is_primary) {
-      await prisma.customer_pics.updateMany({
-        where: { customer_id: customerId, is_primary: true, deleted_at: null },
-        data: { is_primary: false },
-      });
-    }
+    const updated = await prisma.$transaction(async (tx) => {
+      if (is_primary) {
+        await tx.customer_pics.updateMany({
+          where: { customer_id: customerId, deleted_at: null, NOT: { id: picId } },
+          data: { is_primary: false },
+        });
+      }
 
-    const updatedPic = await prisma.customer_pics.update({
-      where: { id: picId },
-      data: parsed.data,
-      select: {
-        id: true, name: true, position: true,
-        email: true, phone: true, is_primary: true, is_active: true,
-      },
+      return tx.customer_pics.update({
+        where: { id: picId },
+        data: {
+          ...(name !== undefined ? { name: String(name).trim() } : {}),
+          ...(position !== undefined ? { position: position ? String(position).trim() : null } : {}),
+          ...(email !== undefined ? { email: email ? String(email).trim() : null } : {}),
+          ...(phone !== undefined ? { phone: phone ? String(phone).trim() : null } : {}),
+          ...(is_primary !== undefined ? { is_primary: Boolean(is_primary) } : {}),
+          ...(is_active !== undefined ? { is_active: Boolean(is_active) } : {}),
+          ...(notes !== undefined ? { notes: notes ? String(notes).trim() : null } : {}),
+          updated_at: new Date(),
+        },
+      });
     });
 
-    // Audit Log
-    const auditUserId = req.headers['x-user-id'];
-    await createAuditLog({
-      userId: auditUserId,
-      action: 'UPDATE',
-      entityType: 'CustomerPIC',
-      entityId: picId,
-      module: 'Customers',
-      details: `Mengedit PIC ${updatedPic.name} pada customer ID ${customerId}`,
-      data: parsed.data,
-      req,
+    res.json({
+      success: true,
+      data: safeSerialize(updated),
+      message: 'PIC berhasil diperbarui',
     });
-
-    res.json({ success: true, data: updatedPic, message: 'PIC berhasil diupdate' });
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 });
 
-// ✅ TAMBAHAN BARU: DELETE /api/v1/customers/:id/pics/:picId (Hapus PIC)
 customersRouter.delete('/:id/pics/:picId', async (req, res, next) => {
   try {
     const customerId = BigInt(req.params.id);
     const picId = BigInt(req.params.picId);
+    const check = await assertCustomerAccess(req, customerId);
+    if (check.errorStatus) {
+      return res.status(check.errorStatus).json({ success: false, message: check.message });
+    }
 
-    const pic = await prisma.customer_pics.findFirst({
+    const existingPic = await prisma.customer_pics.findFirst({
       where: { id: picId, customer_id: customerId, deleted_at: null },
     });
-
-    if (!pic) {
+    if (!existingPic) {
       return res.status(404).json({ success: false, message: 'PIC tidak ditemukan' });
     }
 
@@ -525,5 +527,7 @@ customersRouter.delete('/:id/pics/:picId', async (req, res, next) => {
     });
 
     res.json({ success: true, message: 'PIC berhasil dihapus' });
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 });

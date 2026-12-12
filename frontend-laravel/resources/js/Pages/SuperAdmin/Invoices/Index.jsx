@@ -3,10 +3,18 @@ import RoleLayout from '@/Layouts/RoleLayout';
 import { Head, Link } from '@inertiajs/react';
 import {
   RefreshCw, Search, FileText, CheckCircle2,
-  AlertCircle, ChevronDown, Check, X
+  AlertCircle, X, Calendar
 } from 'lucide-react';
 
 const formatRupiah = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+const formatDateOnly = (d) =>
+  d
+    ? new Date(d).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '—';
 
 function getBasePath() {
   return window.location.pathname.replace(/\/invoices.*$/, '');
@@ -19,7 +27,7 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
-function PaymentStatusBadge({ status }) {
+function PaymentStatusBadge({ status, isOverdue }) {
   const labels = {
     unpaid: 'Unpaid',
     partial: 'Partial',
@@ -33,9 +41,16 @@ function PaymentStatusBadge({ status }) {
     cancelled: 'bg-gray-500/15 text-gray-600 dark:text-gray-400 border-gray-500/40',
   };
   return (
-    <span className={`inline-block text-[11px] sm:text-xs px-2.5 py-0.5 sm:py-1 rounded-full font-medium border shrink-0 ${colors[status] || colors.unpaid}`}>
-      {labels[status] || status}
-    </span>
+    <div className="inline-flex flex-col items-start gap-1">
+      <span className={`inline-block text-[11px] sm:text-xs px-2.5 py-0.5 sm:py-1 rounded-full font-medium border shrink-0 ${colors[status] || colors.unpaid}`}>
+        {labels[status] || status}
+      </span>
+      {isOverdue && status !== 'paid' && status !== 'cancelled' && (
+        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-red-600/15 text-red-600 dark:text-red-400 border border-red-500/40">
+          Overdue
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -45,15 +60,9 @@ export default function InvoicesIndex() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const basePath = getBasePath();
-
-  const showToast = (type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3000);
-  };
 
   const load = () => {
     setLoading(true);
@@ -79,7 +88,8 @@ export default function InvoicesIndex() {
       || inv.invoice_number?.toLowerCase().includes(q)
       || inv.project_name?.toLowerCase().includes(q)
       || inv.customer_name?.toLowerCase().includes(q);
-    const matchStatus = !statusFilter || inv.status === statusFilter;
+    const matchStatus = !statusFilter
+      || (statusFilter === 'overdue' ? inv.is_overdue : inv.status === statusFilter);
     return matchSearch && matchStatus;
   });
 
@@ -87,7 +97,6 @@ export default function InvoicesIndex() {
     <RoleLayout>
       <Head title="Invoices" />
 
-      {/* Toast Notification (Responsif: bawah di Mobile, atas di Desktop) */}
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-[100] max-w-sm flex items-center gap-3 px-4 py-3 rounded-xl shadow-2xl border backdrop-blur-md transition-all duration-300 ${
@@ -117,7 +126,6 @@ export default function InvoicesIndex() {
       <div className="mb-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
-            {/* Search Input */}
             <div className="relative flex-1 min-w-0">
               <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-text-muted" />
               <input
@@ -138,65 +146,19 @@ export default function InvoicesIndex() {
               )}
             </div>
 
-            {/* Dropdown Filter Status */}
-            <div className="relative sm:w-44 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsStatusOpen(!isStatusOpen)}
-                className="w-full flex items-center justify-between bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all shadow-sm"
-              >
-                <span className="truncate">
-                  {STATUS_OPTIONS.find((s) => s.value === statusFilter)?.label || 'Semua Status'}
-                </span>
-                <ChevronDown
-                  size={16}
-                  className={`text-brand-text-muted transition-transform duration-200 shrink-0 ${
-                    isStatusOpen ? 'rotate-180 text-brand-accent' : ''
-                  }`}
-                />
-              </button>
-
-              {isStatusOpen && (
-                <div className="absolute z-30 top-full left-0 right-0 mt-1.5 p-1 bg-brand-primary border border-brand-border rounded-xl shadow-xl max-h-56 overflow-y-auto">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter('');
-                      setIsStatusOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-2.5 rounded-lg text-xs sm:text-sm flex items-center justify-between transition-colors ${
-                      !statusFilter
-                        ? 'bg-brand-accent/15 text-brand-accent font-medium'
-                        : 'text-brand-text hover:bg-brand-border/40'
-                    }`}
-                  >
-                    <span>Semua Status</span>
-                    {!statusFilter && <Check size={14} className="text-brand-accent" />}
-                  </button>
-                  {STATUS_OPTIONS.map((s) => (
-                    <button
-                      key={s.value}
-                      type="button"
-                      onClick={() => {
-                        setStatusFilter(s.value);
-                        setIsStatusOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2.5 rounded-lg text-xs sm:text-sm flex items-center justify-between transition-colors ${
-                        statusFilter === s.value
-                          ? 'bg-brand-accent/15 text-brand-accent font-medium'
-                          : 'text-brand-text hover:bg-brand-border/40'
-                      }`}
-                    >
-                      <span className="truncate">{s.label}</span>
-                      {statusFilter === s.value && <Check size={14} className="text-brand-accent" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="sm:w-44 shrink-0 bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all shadow-sm"
+            >
+              <option value="">Semua Status</option>
+              {STATUS_OPTIONS.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+              <option value="overdue">Overdue (Terlewat)</option>
+            </select>
           </div>
 
-          {/* Refresh Button */}
           <div className="flex items-center gap-2 lg:shrink-0 lg:ml-auto">
             <button
               onClick={load}
@@ -209,7 +171,6 @@ export default function InvoicesIndex() {
           </div>
         </div>
 
-        {/* Ringkasan Filter Aktif */}
         {(search || statusFilter) && (
           <div className="flex items-center justify-between text-xs text-brand-text-muted bg-brand-primary/60 border border-brand-border/60 px-3.5 py-2.5 rounded-xl backdrop-blur-sm">
             <span>
@@ -217,11 +178,7 @@ export default function InvoicesIndex() {
               {invoices.length} invoice
             </span>
             <button
-              onClick={() => {
-                setSearch('');
-                setStatusFilter('');
-                setIsStatusOpen(false);
-              }}
+              onClick={() => { setSearch(''); setStatusFilter(''); }}
               className="text-brand-accent hover:text-brand-accent2 flex items-center gap-1.5 font-medium transition"
             >
               <X size={13} /> Reset filter
@@ -259,7 +216,7 @@ export default function InvoicesIndex() {
 
         {!loading && !error && filtered.length > 0 && (
           <>
-            {/* 1. CARD VIEW (MOBILE - < md) */}
+            {/* Mobile Card View */}
             <div className="block md:hidden divide-y divide-brand-border/50">
               {filtered.map((inv) => (
                 <div key={inv.id} className="p-4 space-y-3 hover:bg-brand-muted/30 transition">
@@ -272,13 +229,21 @@ export default function InvoicesIndex() {
                         {inv.project_name || '—'}
                       </span>
                     </div>
-                    <PaymentStatusBadge status={inv.status} />
+                    <PaymentStatusBadge status={inv.status} isOverdue={inv.is_overdue} />
                   </div>
 
                   <div className="bg-brand-primary/40 rounded-xl p-3 border border-brand-border/40 space-y-2">
-                    <div>
-                      <span className="text-brand-text-muted text-[10px] uppercase tracking-wider block font-semibold">Customer</span>
-                      <span className="text-xs text-brand-text font-medium truncate block">{inv.customer_name || '—'}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-brand-text-muted text-[10px] uppercase tracking-wider block font-semibold">Customer</span>
+                        <span className="text-xs text-brand-text font-medium truncate block">{inv.customer_name || '—'}</span>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-brand-text-muted text-[10px] uppercase tracking-wider block font-semibold">Jatuh Tempo</span>
+                        <span className={`text-xs font-medium ${inv.is_overdue ? 'text-red-500 font-bold' : 'text-brand-text'}`}>
+                          {formatDateOnly(inv.due_date)}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 text-xs pt-2 border-t border-brand-border/30">
@@ -309,13 +274,14 @@ export default function InvoicesIndex() {
               ))}
             </div>
 
-            {/* 2. TABLE VIEW (DESKTOP - >= md) */}
+            {/* Desktop Table View */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-brand-muted/40 border-b border-brand-border text-brand-text-muted">
                   <tr>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Invoice</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Customer</th>
+                    <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Jatuh Tempo</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Total Tagihan</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Dibayar</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Sisa</th>
@@ -331,10 +297,18 @@ export default function InvoicesIndex() {
                         <div className="text-xs text-brand-text-muted">{inv.invoice_number}</div>
                       </td>
                       <td className="px-4 py-3 text-sm text-brand-text">{inv.customer_name}</td>
+                      <td className="px-4 py-3 text-sm">
+                        <span className={`inline-flex items-center gap-1.5 ${inv.is_overdue ? 'text-red-500 font-semibold' : 'text-brand-text-muted'}`}>
+                          <Calendar size={13} />
+                          {formatDateOnly(inv.due_date)}
+                        </span>
+                      </td>
                       <td className="px-4 py-3 text-sm font-medium text-brand-text">{formatRupiah(inv.grand_total)}</td>
                       <td className="px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400 font-semibold">{formatRupiah(inv.total_paid)}</td>
                       <td className="px-4 py-3 text-sm text-red-600 dark:text-red-400 font-medium">{formatRupiah(inv.remaining)}</td>
-                      <td className="px-4 py-3"><PaymentStatusBadge status={inv.status} /></td>
+                      <td className="px-4 py-3">
+                        <PaymentStatusBadge status={inv.status} isOverdue={inv.is_overdue} />
+                      </td>
                       <td className="px-4 py-3 text-right">
                         <Link
                           href={`${basePath}/invoices/${inv.id}`}

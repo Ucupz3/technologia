@@ -3,46 +3,27 @@
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 
-/*
-|--------------------------------------------------------------------------
-| API Proxy ke Express.js
-|--------------------------------------------------------------------------
-| Semua request /api/v1/* diteruskan ke Express dengan header internal.
-|
-| Perbaikan:
-| - Query string ikut diteruskan (mis. ?tab=categories)
-| - Header Authorization (Bearer token) ikut diteruskan
-| - Content-Type & Accept ikut diteruskan
-| - Body JSON & form-data didukung
-| - Response headers penting (Content-Type) ikut dikembalikan
-*/
-
 Route::any('{path}', function ($path) {
     $express = rtrim(config('services.express.url', env('EXPRESS_API_URL', env('BACKEND_URL', 'http://localhost:4000'))), '/');
     $token   = config('services.express.token', env('EXPRESS_INTERNAL_TOKEN', env('INTERNAL_TOKEN', 'tekna-internal-secret-2026')));
 
-    // Bangun URL + query string asli
     $queryString = request()->getQueryString();
     $url = $express . '/api/' . $path . ($queryString ? '?' . $queryString : '');
 
-    // Kumpulkan header yang perlu diteruskan
     $headers = [
         'X-Internal-Token' => $token,
-        'Accept'           => 'application/json',
+        'Accept'           => request()->header('Accept', 'application/json'),
     ];
 
-    // Teruskan Authorization dari client (kalau ada)
     if ($auth = request()->header('Authorization')) {
         $headers['Authorization'] = $auth;
     }
 
-    // Kirim user context untuk filtering (CS hanya melihat data mereka)
     if (auth()->check()) {
         $headers['X-User-Id'] = auth()->id();
         $headers['X-User-Role'] = auth()->user()->role?->name ?? '';
     }
 
-    // Tentukan payload
     $method  = request()->method();
     $payload = [];
 
@@ -50,7 +31,6 @@ Route::any('{path}', function ($path) {
         $contentType = request()->header('Content-Type', '');
 
         if (str_contains($contentType, 'multipart/form-data')) {
-            // Kirim sebagai multipart (file upload)
             $payload = ['multipart' => collect(request()->all())->map(function ($value, $key) {
                 if (request()->hasFile($key)) {
                     $file = request()->file($key);
@@ -63,7 +43,6 @@ Route::any('{path}', function ($path) {
                 return ['name' => $key, 'contents' => is_scalar($value) ? (string) $value : json_encode($value)];
             })->values()->all()];
         } else {
-            // Default: JSON
             $headers['Content-Type'] = 'application/json';
             $payload = ['json' => request()->all()];
         }
@@ -74,11 +53,16 @@ Route::any('{path}', function ($path) {
             ->timeout(30)
             ->send($method, $url, $payload);
 
-        // Kembalikan response + Content-Type asli
-        return response(
+        $laravelResponse = response(
             $response->body(),
             $response->status()
         )->header('Content-Type', $response->header('Content-Type') ?: 'application/json');
+
+        if ($disposition = $response->header('Content-Disposition')) {
+            $laravelResponse->header('Content-Disposition', $disposition);
+        }
+
+        return $laravelResponse;
 
     } catch (\Illuminate\Http\Client\ConnectionException $e) {
         return response()->json([

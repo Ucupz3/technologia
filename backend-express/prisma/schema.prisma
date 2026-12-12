@@ -34,6 +34,7 @@ model users {
   deleted_at           DateTime?              @db.Timestamp(0)
   audit_logs           audit_logs[]
   customers            customers[]
+  invoice_payments     invoice_payments[]
   notifications        notifications[]
   order_status_history order_status_history[]
   orders_cancelled_by  orders[]               @relation("orders_cancelled_by")
@@ -336,6 +337,7 @@ model invoices {
   deleted_at          DateTime?             @db.Timestamp(0)
   email_logs          email_logs[]
   invoice_attachments invoice_attachments[]
+  invoice_payments    invoice_payments[]
   customers           customers             @relation(fields: [customer_id], references: [id], onUpdate: Restrict, map: "fk_invoices_customer")
   orders              orders                @relation(fields: [order_id], references: [id], onUpdate: Restrict, map: "fk_invoices_order")
 
@@ -343,6 +345,28 @@ model invoices {
   @@index([customer_id], map: "idx_invoices_customer_id")
   @@index([status, due_date], map: "idx_invoices_status_due")
   @@map("invoices")
+}
+
+model invoice_payments {
+  id              BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  invoice_id      BigInt    @db.UnsignedBigInt
+  amount          Decimal   @db.Decimal(15, 2)
+  payment_method  String    @default("manual") @db.VarChar(50)
+  payment_type    String    @default("full") @db.VarChar(50)
+  paid_at         DateTime  @default(now()) @db.Timestamp(0)
+  notes           String?   @db.Text
+  proof_file_path String?   @db.VarChar(500)
+  proof_file_name String?   @db.VarChar(255)
+  proof_file_type String?   @db.VarChar(100)
+  created_by      BigInt?   @db.UnsignedBigInt
+  created_at      DateTime? @default(now()) @db.Timestamp(0)
+  invoices        invoices  @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_ip_invoice")
+  users           users?    @relation(fields: [created_by], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ip_user")
+
+  @@index([invoice_id], map: "idx_ip_invoice_id")
+  @@index([paid_at], map: "idx_ip_paid_at")
+  @@index([created_by], map: "idx_ip_created_by")
+  @@map("invoice_payments")
 }
 
 model progress_order {

@@ -49,6 +49,7 @@ Route::middleware(['auth', 'role:super_admin'])->prefix('super-admin')->name('su
 
     Route::get('/orders', fn() => Inertia::render('SuperAdmin/Orders/Index'))->name('orders.index');
     Route::get('/orders/create', fn() => Inertia::render('SuperAdmin/Orders/Create'))->name('orders.create');
+    Route::get('/orders/{id}/edit', fn($id) => Inertia::render('SuperAdmin/Orders/Edit', ['orderId' => (int) $id]))->name('orders.edit');
     Route::get('/orders/{id}', fn($id) => Inertia::render('SuperAdmin/Orders/Show', ['orderId' => (int) $id]))->name('orders.show'); 
 
     Route::get('/maintenance', fn() => Inertia::render('SuperAdmin/Maintenance/Index'))->name('maintenance.index');
@@ -86,6 +87,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 
     Route::get('/orders', fn() => Inertia::render('Admin/Orders/Index'))->name('orders.index');
     Route::get('/orders/create', fn() => Inertia::render('Admin/Orders/Create'))->name('orders.create');
+    Route::get('/orders/{id}/edit', fn($id) => Inertia::render('Admin/Orders/Edit', ['orderId' => (int) $id]))->name('orders.edit');
     Route::get('/orders/{id}', fn($id) => Inertia::render('Admin/Orders/Show', ['orderId' => (int) $id]))->name('orders.show');
     
     Route::get('/maintenance', fn() => Inertia::render('Admin/Maintenance/Index'))->name('maintenance.index');
@@ -104,6 +106,7 @@ Route::middleware(['auth', 'role:cs,CS'])->prefix('cs')->name('cs.')->group(func
     Route::get('/customers/{id}', fn($id) => Inertia::render('CS/Customers/Show', ['customerId' => (int) $id]))->name('customers.show');
     Route::get('/orders', fn() => Inertia::render('CS/Orders/Index'))->name('orders.index');
     Route::get('/orders/create', fn() => Inertia::render('CS/Orders/Create'))->name('orders.create');
+    Route::get('/orders/{id}', fn($id) => Inertia::render('CS/Orders/Show', ['orderId' => (int) $id]))->name('orders.show');
     Route::get('/orders/{id}', fn($id) => Inertia::render('CS/Orders/Show', ['orderId' => (int) $id]))->name('orders.show');
     Route::get('/invoices', fn() => Inertia::render('CS/Invoices/Index'))->name('invoices.index');
     Route::get('/invoices/{id}', fn($id) => Inertia::render('CS/Invoices/Show', ['invoiceId' => (int) $id]))->name('invoices.show');
