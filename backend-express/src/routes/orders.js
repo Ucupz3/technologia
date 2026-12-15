@@ -125,7 +125,11 @@ ordersRouter.get('/', async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
     }
 
-    const where = { deleted_at: null };
+    const where = {
+      deleted_at: null,
+      parent_order_id: null,
+      NOT: { name: { startsWith: '[Maintenance]' } },
+    };
     if (isCS) {
       where.OR = [
         { sales_id: userId },
@@ -288,7 +292,6 @@ ordersRouter.post('/', async (req, res, next) => {
     });
     if (!customer) return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
 
-    // CS hanya boleh membuat order untuk customer yang ia tangani sendiri
     if (isCS && customer.sales_id !== csUserId) {
       return res.status(403).json({
         success: false,

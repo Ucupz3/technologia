@@ -13,6 +13,8 @@ maintenancesRouter.get('/completed-orders', async (_req, res, next) => {
       where: {
         deleted_at: null,
         status: 'completed',
+        parent_order_id: null,
+        NOT: { name: { startsWith: '[Maintenance]' } },
       },
       select: {
         id: true,

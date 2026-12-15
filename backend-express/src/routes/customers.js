@@ -23,8 +23,14 @@ function getCsContext(req) {
   return { isCS, userId };
 }
 
-// ============ OPTIONS SALES ============
-customersRouter.get('/options/sales', async (req, res, next) => {
+const NON_MAINTENANCE_ORDER_WHERE = {
+  deleted_at: null,
+  parent_order_id: null,
+  NOT: { name: { startsWith: '[Maintenance]' } },
+};
+
+// ============ OPTIONS CUSTOMER SERVICE / SALES ============
+async function getCustomerServiceOptions(req, res, next) {
   try {
     const { isCS, userId } = getCsContext(req);
     if (isCS && !userId) {
@@ -34,7 +40,7 @@ customersRouter.get('/options/sales', async (req, res, next) => {
     const where = {
       deleted_at: null,
       status: 'active',
-      roles: { name: { in: ['CS', 'Customer Service', 'cs'] } },
+      roles: { name: { in: ['CS', 'Customer Service', 'cs', 'customer_service'] } },
     };
 
     if (isCS) {
@@ -51,7 +57,10 @@ customersRouter.get('/options/sales', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
-});
+}
+
+customersRouter.get('/customer-service/options', getCustomerServiceOptions);
+customersRouter.get('/options/sales', getCustomerServiceOptions);
 
 // ============ GET LIST CUSTOMERS ============
 customersRouter.get('/', async (req, res, next) => {
@@ -64,7 +73,6 @@ customersRouter.get('/', async (req, res, next) => {
     const { search = '' } = req.query;
     const where = { deleted_at: null };
 
-    // CS hanya melihat customer yang dia tangani sendiri
     if (isCS) {
       where.sales_id = userId;
     }
@@ -92,7 +100,7 @@ customersRouter.get('/', async (req, res, next) => {
         },
         _count: {
           select: {
-            orders: true,
+            orders: { where: NON_MAINTENANCE_ORDER_WHERE },
             invoices: true,
             customer_pics: true,
           },
@@ -101,7 +109,14 @@ customersRouter.get('/', async (req, res, next) => {
       orderBy: { created_at: 'desc' },
     });
 
-    res.json({ success: true, data: safeSerialize(customers) });
+    const formatted = customers.map((c) => ({
+      ...c,
+      sales_name: c.sales_user?.name || null,
+      sales_email: c.sales_user?.email || null,
+      order_count: c._count?.orders ?? 0,
+    }));
+
+    res.json({ success: true, data: safeSerialize(formatted) });
   } catch (err) {
     next(err);
   }
@@ -129,7 +144,7 @@ customersRouter.get('/:id', async (req, res, next) => {
           orderBy: [{ is_primary: 'desc' }, { created_at: 'desc' }],
         },
         orders: {
-          where: { deleted_at: null },
+          where: NON_MAINTENANCE_ORDER_WHERE,
           orderBy: { created_at: 'desc' },
         },
         invoices: {
@@ -143,7 +158,14 @@ customersRouter.get('/:id', async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Customer tidak ditemukan' });
     }
 
-    res.json({ success: true, data: safeSerialize(customer) });
+    const formatted = {
+      ...customer,
+      sales_name: customer.sales_user?.name || null,
+      sales_email: customer.sales_user?.email || null,
+      order_count: customer.orders?.length ?? 0,
+    };
+
+    res.json({ success: true, data: safeSerialize(formatted) });
   } catch (err) {
     next(err);
   }
@@ -174,7 +196,6 @@ customersRouter.post('/', async (req, res, next) => {
       return res.status(409).json({ success: false, message: 'Email customer sudah terdaftar' });
     }
 
-    // Jika yang membuat adalah CS, paksa sales_id = userId sendiri
     const effectiveSalesId = isCS
       ? userId
       : sales_id && /^\d+$/.test(String(sales_id))
@@ -230,9 +251,15 @@ customersRouter.post('/', async (req, res, next) => {
       req,
     });
 
+    const formatted = {
+      ...created,
+      sales_name: created.sales_user?.name || null,
+      sales_email: created.sales_user?.email || null,
+    };
+
     res.status(201).json({
       success: true,
-      data: safeSerialize(created),
+      data: safeSerialize(formatted),
       message: 'Customer berhasil ditambahkan',
     });
   } catch (err) {
@@ -264,7 +291,7 @@ customersRouter.put('/:id', async (req, res, next) => {
       });
     }
 
-    const { name, email, phone, address, notes, sales_id } = req.body || {};
+    const { name, email, phone, address, notes, sales_id, primary_pic_id } = req.body || {};
 
     if (name !== undefined && !String(name).trim()) {
       return res.status(422).json({ success: false, message: 'Nama customer wajib diisi' });
@@ -293,7 +320,6 @@ customersRouter.put('/:id', async (req, res, next) => {
     if (address !== undefined) updateData.address = address ? String(address).trim() : null;
     if (notes !== undefined) updateData.notes = notes ? String(notes).trim() : null;
 
-    // CS tidak boleh memindahkan customer ke CS lain
     if (isCS) {
       updateData.sales_id = userId;
     } else if (sales_id !== undefined) {
@@ -301,13 +327,40 @@ customersRouter.put('/:id', async (req, res, next) => {
         sales_id && /^\d+$/.test(String(sales_id)) ? BigInt(sales_id) : null;
     }
 
-    const updated = await prisma.customers.update({
-      where: { id },
-      data: updateData,
-      include: {
-        sales_user: { select: { id: true, name: true, email: true } },
-        customer_pics: { where: { deleted_at: null } },
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.customers.update({
+        where: { id },
+        data: updateData,
+      });
+
+      if (primary_pic_id !== undefined) {
+        await tx.customer_pics.updateMany({
+          where: { customer_id: id, deleted_at: null },
+          data: { is_primary: false },
+        });
+
+        if (primary_pic_id && /^\d+$/.test(String(primary_pic_id))) {
+          await tx.customer_pics.updateMany({
+            where: {
+              id: BigInt(primary_pic_id),
+              customer_id: id,
+              deleted_at: null,
+            },
+            data: { is_primary: true },
+          });
+        }
+      }
+
+      return tx.customers.findUnique({
+        where: { id },
+        include: {
+          sales_user: { select: { id: true, name: true, email: true } },
+          customer_pics: {
+            where: { deleted_at: null },
+            orderBy: [{ is_primary: 'desc' }, { created_at: 'desc' }],
+          },
+        },
+      });
     });
 
     await createAuditLog({
@@ -320,9 +373,15 @@ customersRouter.put('/:id', async (req, res, next) => {
       req,
     });
 
+    const formatted = {
+      ...updated,
+      sales_name: updated.sales_user?.name || null,
+      sales_email: updated.sales_user?.email || null,
+    };
+
     res.json({
       success: true,
-      data: safeSerialize(updated),
+      data: safeSerialize(formatted),
       message: 'Customer berhasil diperbarui',
     });
   } catch (err) {
