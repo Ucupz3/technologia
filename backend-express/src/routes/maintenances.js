@@ -113,8 +113,6 @@ maintenancesRouter.get('/', async (_req, res, next) => {
       const assign = order?.order_assignments?.[0];
       const devProgress = assign?.progress_order?.[0] || null;
 
-      // Status resmi tiket: jika sempat diubah completed sebelum Super Admin mengesahkan (order.status !== 'completed'),
-      // pulihkan status resmi ke order.status || 'in_progress'
       const officialStatus =
         m.status === 'completed' && order?.status !== 'completed'
           ? order?.status || 'in_progress'
@@ -148,8 +146,6 @@ maintenancesRouter.get('/', async (_req, res, next) => {
 });
 
 // POST /api/v1/maintenances
-// Admin membuat tiket maintenance kendala order selesai
-// Otomatis membuat Order Turunan (Child Order) dengan parent_order_id & penugasan developer
 const createMaintenanceSchema = z.object({
   parent_order_id: z.coerce.number().int().positive(),
   job_id: z.coerce.number().int().positive(),
@@ -211,7 +207,6 @@ maintenancesRouter.post('/', async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Posisi/Job error tidak ditemukan' });
     }
 
-    // Cari atau pastikan team_member_id untuk developer terpilih
     let teamMember = null;
     if (parentOrder.team_id) {
       teamMember = await prisma.team_members.findFirst({
@@ -248,6 +243,7 @@ maintenancesRouter.post('/', async (req, res, next) => {
       const childOrder = await tx.orders.create({
         data: {
           order_number: childOrderNumber,
+          name: `[Maintenance] ${title}`.slice(0, 255),
           parent_order_id: parentOrder.id,
           customer_id: parentOrder.customer_id,
           pic_id: parentOrder.pic_id,
@@ -362,7 +358,6 @@ maintenancesRouter.post('/', async (req, res, next) => {
 });
 
 // GET /api/v1/maintenances/:id
-// Mengambil detail lengkap satu tiket maintenance (termasuk order induk, tim awal, dan histori)
 maintenancesRouter.get('/:id', async (req, res, next) => {
   try {
     const id = BigInt(req.params.id);
@@ -420,7 +415,6 @@ maintenancesRouter.get('/:id', async (req, res, next) => {
     const currentAssign = childOrder?.order_assignments?.[0];
     const devProgress = currentAssign?.progress_order?.[0] || null;
 
-    // Perbaiki inkonsistensi jika tiket sempat tertulis completed oleh bug lama tapi order anak belum completed
     let officialStatus = m.status;
     if (m.status === 'completed' && childOrder?.status !== 'completed') {
       officialStatus = childOrder?.status || 'in_progress';
@@ -509,7 +503,6 @@ maintenancesRouter.get('/:id', async (req, res, next) => {
 });
 
 // PUT /api/v1/maintenances/:id
-// Update status / catatan tiket maintenance oleh Super Admin atau Admin
 maintenancesRouter.put('/:id', async (req, res, next) => {
   try {
     const id = BigInt(req.params.id);
@@ -540,14 +533,12 @@ maintenancesRouter.put('/:id', async (req, res, next) => {
       },
     });
 
-    // Sinkronkan status order turunan sesuai status yang disahkan oleh Super Admin
     if (status && updated.orders) {
       await prisma.orders.update({
         where: { id: updated.orders.id },
         data: { status },
       });
 
-      // Catat history hanya jika status berubah secara riil
       if (prevStatus !== status) {
         const evalNote = notes && !notes.startsWith('Ditugaskan ke') ? ` Catatan evaluasi: ${notes}` : '';
         await prisma.order_status_history.create({
@@ -588,4 +579,3 @@ maintenancesRouter.delete('/:id', async (req, res, next) => {
     next(err);
   }
 });
-
