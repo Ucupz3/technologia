@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
+import PaymentTermsEditor, {
+  buildPresetTerms,
+  recalcTermsForGrandTotal,
+  toDateInput,
+} from '@/Components/Orders/PaymentTermsEditor';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
   ArrowLeft, RefreshCw, Save, Search, X,
@@ -138,8 +143,7 @@ export default function OrderCreate() {
     tax_rate: '',
     start_date_project: '',
     end_date_project: '',
-    payment_terms_days: '14',
-    due_date: '',
+    terms: buildPresetTerms('2', 0, toDateInput(new Date())),
     notes: '',
     assignments: {},
   });
@@ -178,7 +182,15 @@ export default function OrderCreate() {
       : Number(form.discount) || 0;
 
   const taxAmount = ((subtotal - discountAmount) * (Number(form.tax_rate) || 0)) / 100;
-  const grandTotal = subtotal - discountAmount + taxAmount;
+  const grandTotal = Math.max(subtotal - discountAmount + taxAmount, 0);
+
+  // Sinkronkan nominal termin otomatis saat grandTotal berubah
+  useEffect(() => {
+    setForm((prev) => ({
+      ...prev,
+      terms: recalcTermsForGrandTotal(prev.terms, grandTotal),
+    }));
+  }, [grandTotal]);
 
   const handleCustomerChange = (val) => {
     const selectedCust = options.customers.find((c) => String(c.id) === String(val));
@@ -425,6 +437,28 @@ export default function OrderCreate() {
     const hasEmptyService = form.services.some((s) => !s.service_id || s.price_deal === '');
     if (hasEmptyService) return alert('Harap lengkapi semua layanan dan harganya.');
 
+    // Validasi Termin
+    if (!form.terms || form.terms.length === 0) {
+      return alert('Minimal harus ada 1 termin pembayaran.');
+    }
+    let sumTerms = 0;
+    for (let i = 0; i < form.terms.length; i++) {
+      const t = form.terms[i];
+      if (!t.name?.trim()) return alert(`Nama Termin ${i + 1} wajib diisi.`);
+      if (!t.start_date || !t.due_date) {
+        return alert(`Tanggal mulai dan jatuh tempo wajib diisi pada ${t.name}.`);
+      }
+      if (t.due_date < t.start_date) {
+        return alert(`Jatuh tempo tidak boleh lebih awal dari tanggal mulai pada ${t.name}.`);
+      }
+      sumTerms += Number(t.amount || 0);
+    }
+    if (Math.abs(sumTerms - grandTotal) > 1) {
+      return alert(
+        `Total nominal termin (${formatRupiah(sumTerms)}) harus sama dengan Grand Total (${formatRupiah(grandTotal)}). Klik "Sesuaikan Otomatis" pada bagian termin.`
+      );
+    }
+
     const assignmentsArray = Object.values(form.assignments)
       .filter((a) => a.is_assigned && a.job_id)
       .map((a) => ({
@@ -464,15 +498,18 @@ export default function OrderCreate() {
       tax_rate: Number(form.tax_rate) || 0,
       start_date_project: form.start_date_project || null,
       end_date_project: form.end_date_project || null,
+      terms: form.terms.map((t, idx) => ({
+        term_number: idx + 1,
+        name: t.name.trim(),
+        percentage: t.percentage !== '' && t.percentage !== null ? Number(t.percentage) : null,
+        amount: Number(t.amount || 0),
+        start_date: t.start_date,
+        due_date: t.due_date,
+        notes: t.notes || null,
+      })),
       notes: form.notes || null,
       assignments: assignmentsArray,
     };
-
-    if (form.payment_terms_days === 'custom') {
-      payload.due_date = form.due_date || null;
-    } else {
-      payload.payment_terms_days = Number(form.payment_terms_days);
-    }
 
     try {
       const res = await fetch('/api/v1/orders', {
@@ -532,7 +569,7 @@ export default function OrderCreate() {
         </Link>
         <h1 className="text-xl sm:text-2xl font-bold text-brand-text">Buat Order Baru</h1>
         <p className="text-xs sm:text-sm text-brand-text-muted mt-0.5">
-          Invoice akan otomatis dibuat setelah order tersimpan.
+          Invoice beserta jadwal termin pembayaran akan otomatis dibuat setelah order tersimpan.
         </p>
       </div>
 
@@ -807,39 +844,14 @@ export default function OrderCreate() {
             </div>
           </div>
 
-          {/* Termin / Jatuh Tempo Invoice */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-            <div>
-              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
-                Termin / Jatuh Tempo Invoice
-              </label>
-              <select
-                value={form.payment_terms_days}
-                onChange={(e) => setForm({ ...form, payment_terms_days: e.target.value })}
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
-              >
-                <option value="7">7 Hari</option>
-                <option value="14">14 Hari (Default)</option>
-                <option value="30">30 Hari</option>
-                <option value="45">45 Hari</option>
-                <option value="60">60 Hari</option>
-                <option value="custom">Pilih Tanggal Manual</option>
-              </select>
-            </div>
-
-            {form.payment_terms_days === 'custom' && (
-              <div>
-                <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
-                  Tanggal Jatuh Tempo Custom
-                </label>
-                <input
-                  type="date"
-                  value={form.due_date}
-                  onChange={(e) => setForm({ ...form, due_date: e.target.value })}
-                  className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all"
-                />
-              </div>
-            )}
+          {/* Pembagian Termin Pembayaran (Termin 1, Termin 2, dst. + Dari Tanggal & Jatuh Tempo) */}
+          <div className="pt-4 border-t border-brand-border">
+            <PaymentTermsEditor
+              terms={form.terms}
+              onChange={(nextTerms) => setForm((prev) => ({ ...prev, terms: nextTerms }))}
+              grandTotal={grandTotal}
+              defaultStartDate={form.start_date_project || toDateInput(new Date())}
+            />
           </div>
 
           {/* Tim Assignments */}

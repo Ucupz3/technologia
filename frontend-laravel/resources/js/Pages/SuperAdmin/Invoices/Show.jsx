@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
+import PaymentTermsEditor, {
+  addDaysToDateStr,
+  toDateInput,
+} from '@/Components/Orders/PaymentTermsEditor';
 import { Head, Link } from '@inertiajs/react';
 import {
   ArrowLeft, RefreshCw, CheckCircle2, AlertCircle,
   UploadCloud, Save, Mail, Receipt, CreditCard, QrCode, Landmark,
-  Printer, Calendar, Clock, Eye, Download, FileText, History, X, Paperclip
+  Printer, Calendar, Clock, Eye, Download, FileText, History, X, Paperclip, Pencil
 } from 'lucide-react';
 
 // ============ HELPERS ============
@@ -25,20 +29,10 @@ const formatDateOnly = (d) =>
   d
     ? new Date(d).toLocaleDateString('id-ID', {
         day: 'numeric',
-        month: 'long',
+        month: 'short',
         year: 'numeric',
       })
     : '—';
-
-const toDateInputValue = (d) => {
-  if (!d) return '';
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return '';
-  const yyyy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-};
 
 const toDateTimeLocalValue = (d = new Date()) => {
   const dt = new Date(d);
@@ -95,6 +89,31 @@ function PaymentStatusBadge({ status, isOverdue }) {
   );
 }
 
+function TermStatusBadge({ status, isOverdue }) {
+  const labels = {
+    paid: 'Lunas',
+    partial: 'Sebagian',
+    unpaid: 'Belum Bayar',
+  };
+  const colors = {
+    paid: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40',
+    partial: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40',
+    unpaid: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/40',
+  };
+  return (
+    <div className="inline-flex items-center gap-1.5 flex-wrap">
+      <span className={`text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full font-semibold border ${colors[status] || colors.unpaid}`}>
+        {labels[status] || status}
+      </span>
+      {isOverdue && status !== 'paid' && (
+        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-red-600/15 text-red-500 border border-red-500/40">
+          Terlewat
+        </span>
+      )}
+    </div>
+  );
+}
+
 // ============ MAIN COMPONENT ============
 export default function InvoiceShow({ invoiceId }) {
   const [invoice, setInvoice] = useState(null);
@@ -102,7 +121,13 @@ export default function InvoiceShow({ invoiceId }) {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
 
+  // Jadwal Termin Editor
+  const [editingTerms, setEditingTerms] = useState(false);
+  const [termsDraft, setTermsDraft] = useState([]);
+  const [savingTerms, setSavingTerms] = useState(false);
+
   // Form Pembayaran
+  const [selectedTermId, setSelectedTermId] = useState('');
   const [paymentType, setPaymentType] = useState('full');
   const [payMethod, setPayMethod] = useState('manual');
   const [payAmount, setPayAmount] = useState('');
@@ -111,12 +136,8 @@ export default function InvoiceShow({ invoiceId }) {
   const [payFile, setPayFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Termin / Due Date
-  const [dueDateInput, setDueDateInput] = useState('');
-  const [savingDueDate, setSavingDueDate] = useState(false);
-
   // Modal Preview Bukti Pembayaran
-  const [previewFile, setPreviewFile] = useState(null); // { url, name, type }
+  const [previewFile, setPreviewFile] = useState(null);
 
   // Modal Email
   const [emailOpen, setEmailOpen] = useState(false);
@@ -139,10 +160,65 @@ export default function InvoiceShow({ invoiceId }) {
       .then((r) => r.json())
       .then((d) => {
         if (d.success) {
-          setInvoice(d.data);
-          const rem = Number(d.data.orders?.grand_total || 0) - Number(d.data.total_paid || 0);
-          setPayAmount(rem > 0 ? rem : '');
-          setDueDateInput(toDateInputValue(d.data.due_date));
+          const inv = d.data;
+          setInvoice(inv);
+
+          const grandTotal = Number(inv.orders?.grand_total || 0);
+          const totalPaid = Number(inv.total_paid || 0);
+          const rem = Math.max(grandTotal - totalPaid, 0);
+          const terms = inv.invoice_terms || [];
+
+          const fallbackStart =
+            toDateInput(inv.issued_at || inv.created_at) || toDateInput(new Date());
+          const fallbackDue =
+            toDateInput(inv.due_date) || addDaysToDateStr(fallbackStart, 14);
+
+          const mappedDraft =
+            terms.length > 0
+              ? terms.map((t, idx) => ({
+                  id: t.id,
+                  term_number: Number(t.term_number || idx + 1),
+                  name: t.name || `Termin ${idx + 1}`,
+                  percentage:
+                    t.percentage !== null && t.percentage !== undefined
+                      ? Number(t.percentage)
+                      : grandTotal > 0
+                      ? Math.round((Number(t.amount || 0) / grandTotal) * 10000) / 100
+                      : 0,
+                  amount: Number(t.amount || 0),
+                  paid_amount: Number(t.paid_amount || 0),
+                  status: t.status || 'unpaid',
+                  start_date: toDateInput(t.start_date) || fallbackStart,
+                  due_date: toDateInput(t.due_date) || fallbackDue,
+                  notes: t.notes || '',
+                }))
+              : [
+                  {
+                    term_number: 1,
+                    name: 'Termin 1 (Lunas 100%)',
+                    percentage: 100,
+                    amount: grandTotal,
+                    paid_amount: totalPaid,
+                    status: inv.status === 'paid' ? 'paid' : totalPaid > 0 ? 'partial' : 'unpaid',
+                    start_date: fallbackStart,
+                    due_date: fallbackDue,
+                    notes: '',
+                  },
+                ];
+
+          setTermsDraft(mappedDraft);
+
+          const firstOpenTerm = terms.find((t) => t.status !== 'paid');
+          if (firstOpenTerm) {
+            setSelectedTermId(String(firstOpenTerm.id));
+            setPaymentType('full');
+            setPayAmount(Number(firstOpenTerm.remaining || 0));
+          } else {
+            setSelectedTermId('');
+            setPaymentType('full');
+            setPayAmount(rem > 0 ? rem : '');
+          }
+
           setPaidAt(toDateTimeLocalValue());
         } else {
           setError(d.message || 'Gagal ambil data');
@@ -160,6 +236,67 @@ export default function InvoiceShow({ invoiceId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoiceId]);
 
+  // ============ SIMPAN JADWAL TERMIN ============
+  const handleSaveTerms = async () => {
+    if (!invoice) return;
+    const grandTotal = Number(invoice.orders?.grand_total || 0);
+
+    if (!termsDraft || termsDraft.length === 0) {
+      return showToast('error', 'Minimal harus ada 1 termin pembayaran.');
+    }
+
+    let sumAmt = 0;
+    for (let i = 0; i < termsDraft.length; i++) {
+      const t = termsDraft[i];
+      if (!t.name?.trim()) return showToast('error', `Nama Termin ${i + 1} wajib diisi.`);
+      if (!t.start_date || !t.due_date) {
+        return showToast('error', `Tanggal mulai & jatuh tempo wajib diisi pada ${t.name}.`);
+      }
+      if (t.due_date < t.start_date) {
+        return showToast('error', `Jatuh tempo pada ${t.name} tidak boleh lebih awal dari tanggal mulai.`);
+      }
+      sumAmt += Number(t.amount || 0);
+    }
+
+    if (Math.abs(sumAmt - grandTotal) > 1) {
+      return showToast(
+        'error',
+        `Total termin (${formatRupiah(sumAmt)}) harus sama dengan Total Tagihan (${formatRupiah(grandTotal)}).`
+      );
+    }
+
+    setSavingTerms(true);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoiceId}/terms`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          terms: termsDraft.map((t, idx) => ({
+            term_number: idx + 1,
+            name: t.name.trim(),
+            percentage: t.percentage !== '' && t.percentage !== null ? Number(t.percentage) : null,
+            amount: Number(t.amount || 0),
+            start_date: t.start_date,
+            due_date: t.due_date,
+            notes: t.notes || null,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast('error', data.message || 'Gagal menyimpan jadwal termin');
+      } else {
+        setEditingTerms(false);
+        load();
+        showToast('success', data.message || 'Jadwal termin berhasil diperbarui');
+      }
+    } catch {
+      showToast('error', 'Gagal menghubungi server');
+    } finally {
+      setSavingTerms(false);
+    }
+  };
+
   // ============ PRINT / SAVE PDF ============
   const handlePrintPdf = () => {
     if (!invoice) return;
@@ -168,6 +305,7 @@ export default function InvoiceShow({ invoiceId }) {
     const totalPaid = Number(invoice.total_paid || 0);
     const remaining = grandTotal - totalPaid;
     const services = invoice.orders?.order_services || [];
+    const terms = invoice.invoice_terms || [];
     const payments = invoice.invoice_payments || [];
     const customerName = invoice.orders?.customer_name_snapshot || invoice.customers?.name || '—';
     const customerAddress = invoice.orders?.customer_address_snapshot || invoice.customers?.address || '—';
@@ -190,9 +328,10 @@ export default function InvoiceShow({ invoiceId }) {
       overdue: '#ea580c',
       cancelled: '#6b7280',
     };
-    const effectiveStatus = invoice.is_overdue && invoice.status !== 'paid' && invoice.status !== 'cancelled'
-      ? 'overdue'
-      : invoice.status;
+    const effectiveStatus =
+      invoice.is_overdue && invoice.status !== 'paid' && invoice.status !== 'cancelled'
+        ? 'overdue'
+        : invoice.status;
 
     const servicesRowsHtml = services
       .map(
@@ -210,16 +349,51 @@ export default function InvoiceShow({ invoiceId }) {
       )
       .join('');
 
+    const termsRowsHtml =
+      terms.length > 0
+        ? `
+        <div style="margin-top: 22px;">
+          <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #374151; margin: 0 0 8px 0;">Jadwal Termin Pembayaran</h3>
+          <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+            <thead>
+              <tr style="background: #f3f4f6;">
+                <th style="padding: 8px 10px; text-align: left; border-bottom: 1px solid #d1d5db;">Termin</th>
+                <th style="padding: 8px 10px; text-align: left; border-bottom: 1px solid #d1d5db;">Periode & Jatuh Tempo</th>
+                <th style="padding: 8px 10px; text-align: right; border-bottom: 1px solid #d1d5db;">Nominal</th>
+                <th style="padding: 8px 10px; text-align: right; border-bottom: 1px solid #d1d5db;">Dibayar</th>
+                <th style="padding: 8px 10px; text-align: center; border-bottom: 1px solid #d1d5db;">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${terms
+                .map(
+                  (t) => `
+                <tr>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-weight: 600;">${t.name}</td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb;">${formatDateOnly(t.start_date)} s/d <strong>${formatDateOnly(t.due_date)}</strong></td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; font-weight: 600;">${formatRupiah(t.amount)}</td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; color: #059669;">${formatRupiah(t.paid_amount)}</td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: center; font-weight: 700; color: ${
+                    t.status === 'paid' ? '#059669' : t.status === 'partial' ? '#d97706' : '#dc2626'
+                  };">${t.status === 'paid' ? 'LUNAS' : t.status === 'partial' ? 'SEBAGIAN' : 'BELUM BAYAR'}</td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`
+        : '';
+
     const paymentsRowsHtml =
       payments.length > 0
         ? `
-        <div style="margin-top: 24px;">
+        <div style="margin-top: 22px;">
           <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #374151; margin: 0 0 8px 0;">Riwayat Pembayaran</h3>
           <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
             <thead>
               <tr style="background: #f3f4f6;">
                 <th style="padding: 8px 10px; text-align: left; border-bottom: 1px solid #d1d5db;">Tanggal Bayar</th>
-                <th style="padding: 8px 10px; text-align: left; border-bottom: 1px solid #d1d5db;">Metode / Tipe</th>
+                <th style="padding: 8px 10px; text-align: left; border-bottom: 1px solid #d1d5db;">Termin / Metode</th>
                 <th style="padding: 8px 10px; text-align: left; border-bottom: 1px solid #d1d5db;">Catatan</th>
                 <th style="padding: 8px 10px; text-align: right; border-bottom: 1px solid #d1d5db;">Nominal</th>
               </tr>
@@ -230,7 +404,7 @@ export default function InvoiceShow({ invoiceId }) {
                   (p) => `
                 <tr>
                   <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb;">${formatDateTime(p.paid_at)}</td>
-                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb;">${String(p.payment_method || 'manual').toUpperCase()} (${p.payment_type || 'full'})</td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb;">${p.invoice_terms?.name ? `<strong>${p.invoice_terms.name}</strong> • ` : ''}${String(p.payment_method || 'manual').toUpperCase()}</td>
                   <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb;">${p.notes || '—'}</td>
                   <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; font-weight: 600; color: #059669;">${formatRupiah(p.amount)}</td>
                 </tr>`
@@ -317,7 +491,7 @@ export default function InvoiceShow({ invoiceId }) {
         <p><strong>No. Order:</strong> ${invoice.orders?.order_number || '—'}</p>
         <p><strong>Nama Proyek:</strong> ${invoice.orders?.name || '—'}</p>
         <p><strong>Tanggal Terbit:</strong> ${formatDateOnly(invoice.issued_at || invoice.created_at)}</p>
-        <p style="color: ${invoice.due_date ? '#dc2626' : '#111827'};"><strong>Jatuh Tempo:</strong> ${formatDateOnly(invoice.due_date)}</p>
+        <p style="color: ${invoice.due_date ? '#dc2626' : '#111827'};"><strong>Jatuh Tempo Akhir:</strong> ${formatDateOnly(invoice.due_date)}</p>
         ${invoice.paid_at ? `<p style="color: #059669;"><strong>Lunas Pada:</strong> ${formatDateTime(invoice.paid_at)}</p>` : ''}
       </div>
     </div>
@@ -348,6 +522,7 @@ export default function InvoiceShow({ invoiceId }) {
       </div>
     </div>
 
+    ${termsRowsHtml}
     ${paymentsRowsHtml}
 
     <div class="footer">
@@ -373,38 +548,41 @@ export default function InvoiceShow({ invoiceId }) {
     printWindow.document.close();
   };
 
-  // ============ UPDATE TERMIN / DUE DATE ============
-  const handleSaveDueDate = async (payload) => {
-    setSavingDueDate(true);
-    try {
-      const res = await fetch(`/api/v1/invoices/${invoiceId}/due-date`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        showToast('error', data.message || 'Gagal memperbarui termin');
-      } else {
-        load();
-        showToast('success', data.message || 'Termin invoice berhasil diperbarui');
-      }
-    } catch {
-      showToast('error', 'Gagal menghubungi server');
-    } finally {
-      setSavingDueDate(false);
+  // ============ HANDLERS PEMBAYARAN ============
+  const getPayableMax = (termId) => {
+    if (!invoice) return 0;
+    const totalRemaining = Math.max(
+      Number(invoice.orders?.grand_total || 0) - Number(invoice.total_paid || 0),
+      0
+    );
+    if (!termId) return totalRemaining;
+    const found = (invoice.invoice_terms || []).find((t) => String(t.id) === String(termId));
+    return found ? Math.max(Number(found.remaining || 0), 0) : totalRemaining;
+  };
+
+  const handleSelectedTermChange = (termId) => {
+    setSelectedTermId(termId);
+    const maxAmt = getPayableMax(termId);
+    if (paymentType === 'full') {
+      setPayAmount(maxAmt > 0 ? maxAmt : '');
+    } else if (Number(payAmount) > maxAmt) {
+      setPayAmount(maxAmt > 0 ? maxAmt : '');
     }
   };
 
-  // ============ HANDLERS PEMBAYARAN ============
+  const handleQuickPayTerm = (term) => {
+    setSelectedTermId(String(term.id));
+    setPaymentType('full');
+    setPayAmount(Number(term.remaining || 0));
+    const el = document.getElementById('payment-form-section');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const handleTypeChange = (type) => {
     setPaymentType(type);
     if (type === 'full') {
-      const rem = Number(invoice.orders?.grand_total || 0) - Number(invoice.total_paid || 0);
-      setPayAmount(rem);
+      const maxAmt = getPayableMax(selectedTermId);
+      setPayAmount(maxAmt > 0 ? maxAmt : '');
     } else {
       setPayAmount('');
     }
@@ -421,6 +599,7 @@ export default function InvoiceShow({ invoiceId }) {
     formData.append('amount', payAmount);
     formData.append('payment_method', 'manual');
     formData.append('payment_type', paymentType);
+    if (selectedTermId) formData.append('invoice_term_id', selectedTermId);
     if (paidAt) formData.append('paid_at', new Date(paidAt).toISOString());
     if (payNotes.trim()) formData.append('notes', payNotes.trim());
     if (payFile) formData.append('proof_file', payFile);
@@ -457,6 +636,7 @@ export default function InvoiceShow({ invoiceId }) {
     formData.append('amount', payAmount);
     formData.append('payment_method', 'qris');
     formData.append('payment_type', paymentType);
+    if (selectedTermId) formData.append('invoice_term_id', selectedTermId);
     if (paidAt) formData.append('paid_at', new Date(paidAt).toISOString());
     if (payNotes.trim()) formData.append('notes', payNotes.trim());
 
@@ -547,8 +727,12 @@ export default function InvoiceShow({ invoiceId }) {
   // ============ DERIVED VALUES ============
   const grandTotal = Number(invoice.orders?.grand_total || 0);
   const totalPaid = Number(invoice.total_paid || 0);
-  const remaining = grandTotal - totalPaid;
+  const remaining = Math.max(grandTotal - totalPaid, 0);
   const services = invoice.orders?.order_services || [];
+  const invoiceTerms = invoice.invoice_terms || [];
+  const unpaidTerms = invoiceTerms.filter((t) => t.status !== 'paid');
+  const maxPayable = getPayableMax(selectedTermId);
+  const selectedTermObj = invoiceTerms.find((t) => String(t.id) === String(selectedTermId)) || null;
   const paymentHistory = invoice.invoice_payments || [];
   const attachments = invoice.invoice_attachments || [];
   const customerName = invoice.orders?.customer_name_snapshot || invoice.customers?.name || '—';
@@ -644,70 +828,162 @@ export default function InvoiceShow({ invoiceId }) {
         </div>
       </div>
 
-      {/* Pengaturan Termin / Jatuh Tempo Invoice */}
+      {/* ============ JADWAL TERMIN PEMBAYARAN (TERMIN 1, TERMIN 2, DST.) ============ */}
       <div className="bg-brand-secondary rounded-xl border border-brand-border p-4 sm:p-6 mb-4 sm:mb-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-brand-border pb-3 mb-4">
-          <h3 className="text-xs sm:text-sm font-bold text-brand-text uppercase tracking-widest flex items-center gap-2">
-            <Calendar size={16} className="text-brand-accent shrink-0" />
-            <span>Termin / Tenggat Waktu Invoice</span>
-          </h3>
-          <div className="text-xs text-brand-text-muted">
-            Jatuh Tempo Saat Ini:{' '}
-            <strong className={invoice.is_overdue ? 'text-red-500' : 'text-brand-text'}>
-              {formatDateOnly(invoice.due_date)}
-            </strong>
-          </div>
-        </div>
-
-        <div className="flex flex-col lg:flex-row lg:items-end gap-3">
-          {/* Quick Preset Termin */}
-          <div className="flex-1">
-            <label className="block text-[11px] font-semibold text-brand-text-muted uppercase tracking-widest mb-2">
-              Atur Cepat dari Tanggal Terbit ({formatDateOnly(invoice.issued_at || invoice.created_at)})
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {[7, 14, 30, 45, 60].map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  disabled={savingDueDate}
-                  onClick={() => handleSaveDueDate({ term_days: days })}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-brand-primary border border-brand-border text-brand-text hover:border-brand-accent hover:text-brand-accent transition disabled:opacity-50"
-                >
-                  {days} Hari
-                </button>
-              ))}
-            </div>
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold text-brand-text uppercase tracking-widest flex items-center gap-2">
+              <Calendar size={16} className="text-brand-accent shrink-0" />
+              <span>Jadwal Termin Pembayaran ({invoiceTerms.length})</span>
+            </h3>
+            <p className="text-xs text-brand-text-muted mt-0.5">
+              Jatuh tempo akhir invoice:{' '}
+              <strong className={invoice.is_overdue ? 'text-red-500' : 'text-brand-text'}>
+                {formatDateOnly(invoice.due_date)}
+              </strong>
+            </p>
           </div>
 
-          {/* Custom Tanggal Jatuh Tempo */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
-                Atau Pilih Tanggal Custom
-              </label>
-              <input
-                type="date"
-                value={dueDateInput}
-                onChange={(e) => setDueDateInput(e.target.value)}
-                className="w-full sm:w-48 bg-brand-primary border border-brand-border rounded-xl px-3 py-2 text-xs sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent"
-              />
-            </div>
+          {invoice.status !== 'cancelled' && (
             <button
               type="button"
-              disabled={savingDueDate}
-              onClick={() => handleSaveDueDate({ due_date: dueDateInput || null })}
-              className="justify-center bg-brand-accent text-brand-primary px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 hover:bg-brand-accent2 transition disabled:opacity-50"
+              onClick={() => setEditingTerms((prev) => !prev)}
+              className="self-start sm:self-auto px-3.5 py-2 rounded-xl text-xs font-semibold bg-brand-primary border border-brand-border text-brand-text hover:border-brand-accent hover:text-brand-accent flex items-center gap-1.5 transition"
             >
-              {savingDueDate ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
-              Simpan Termin
+              {editingTerms ? (
+                <>
+                  <X size={14} /> Batal Edit
+                </>
+              ) : (
+                <>
+                  <Pencil size={14} /> Atur / Edit Termin
+                </>
+              )}
             </button>
-          </div>
+          )}
         </div>
+
+        {editingTerms ? (
+          <div className="space-y-4">
+            <PaymentTermsEditor
+              terms={termsDraft}
+              onChange={setTermsDraft}
+              grandTotal={grandTotal}
+              defaultStartDate={toDateInput(invoice.issued_at || invoice.created_at) || toDateInput(new Date())}
+            />
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-brand-border">
+              <button
+                type="button"
+                disabled={savingTerms}
+                onClick={() => setEditingTerms(false)}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-brand-muted text-brand-text transition"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={savingTerms}
+                onClick={handleSaveTerms}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-brand-accent text-brand-primary hover:bg-brand-accent2 flex items-center gap-1.5 transition disabled:opacity-50"
+              >
+                {savingTerms ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
+                {savingTerms ? 'Menyimpan...' : 'Simpan Jadwal Termin'}
+              </button>
+            </div>
+          </div>
+        ) : invoiceTerms.length === 0 ? (
+          <div className="text-center py-6 space-y-2">
+            <p className="text-xs sm:text-sm text-brand-text-muted">
+              Belum ada pembagian termin pada invoice ini.
+            </p>
+            {invoice.status !== 'cancelled' && (
+              <button
+                type="button"
+                onClick={() => setEditingTerms(true)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-brand-accent/15 text-brand-accent border border-brand-accent/40 hover:bg-brand-accent/25 transition"
+              >
+                + Buat Pembagian Termin
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {invoiceTerms.map((t) => (
+              <div
+                key={t.id}
+                className={`p-3.5 sm:p-4 rounded-xl border transition flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                  t.is_overdue && t.status !== 'paid'
+                    ? 'bg-red-500/5 border-red-500/35'
+                    : 'bg-brand-primary/40 border-brand-border/60'
+                }`}
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-brand-accent/15 text-brand-accent text-xs font-bold border border-brand-accent/30 shrink-0">
+                      {t.term_number}
+                    </span>
+                    <span className="text-sm font-bold text-brand-text">{t.name}</span>
+                    {t.percentage !== null && t.percentage !== undefined && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-muted text-brand-text-muted border border-brand-border">
+                        {Number(t.percentage)}%
+                      </span>
+                    )}
+                    <TermStatusBadge status={t.status} isOverdue={t.is_overdue} />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-brand-text-muted">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar size={12} className="text-brand-accent shrink-0" />
+                      Dari <strong className="text-brand-text">{formatDateOnly(t.start_date)}</strong> s/d Jatuh Tempo{' '}
+                      <strong className={t.is_overdue && t.status !== 'paid' ? 'text-red-500' : 'text-brand-text'}>
+                        {formatDateOnly(t.due_date)}
+                      </strong>
+                    </span>
+                    {t.paid_at && (
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        Lunas: {formatDateOnly(t.paid_at)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-brand-border/40">
+                  <div className="text-left sm:text-right">
+                    <div className="text-sm sm:text-base font-bold text-brand-text">
+                      {formatRupiah(t.amount)}
+                    </div>
+                    <div className="text-[11px] text-brand-text-muted">
+                      Dibayar: <span className="text-emerald-500 font-semibold">{formatRupiah(t.paid_amount)}</span>
+                      {t.remaining > 0 && (
+                        <>
+                          {' '}• Sisa: <span className="text-red-500 font-semibold">{formatRupiah(t.remaining)}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {t.status !== 'paid' && invoice.status !== 'cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => handleQuickPayTerm(t)}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-brand-accent text-brand-primary hover:bg-brand-accent2 transition shadow-sm whitespace-nowrap"
+                    >
+                      Bayar Termin Ini
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Form Pembayaran */}
-      <div className="bg-brand-secondary rounded-xl border border-brand-border p-4 sm:p-6 mb-4 sm:mb-6 shadow-sm w-full">
+      {/* ============ FORM PEMBAYARAN ============ */}
+      <div
+        id="payment-form-section"
+        className="bg-brand-secondary rounded-xl border border-brand-border p-4 sm:p-6 mb-4 sm:mb-6 shadow-sm w-full"
+      >
         <h3 className="text-xs sm:text-sm font-bold text-brand-text uppercase tracking-widest mb-4 sm:mb-6 flex items-center gap-2 border-b border-brand-border pb-3">
           <CreditCard size={16} className="text-brand-accent shrink-0" />
           <span>Proses Pembayaran</span>
@@ -723,6 +999,29 @@ export default function InvoiceShow({ invoiceId }) {
           </div>
         ) : (
           <div className="space-y-4 sm:space-y-5 w-full">
+            {/* Pilih Termin */}
+            {unpaidTerms.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
+                  Pilih Termin yang Dibayar
+                </label>
+                <select
+                  value={selectedTermId}
+                  onChange={(e) => handleSelectedTermChange(e.target.value)}
+                  className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-sm text-brand-text focus:outline-none focus:border-brand-accent focus:ring-2 focus:ring-brand-accent/30 transition shadow-sm"
+                >
+                  <option value="">
+                    Otomatis / Semua Sisa Tagihan ({formatRupiah(remaining)})
+                  </option>
+                  {unpaidTerms.map((t) => (
+                    <option key={t.id} value={String(t.id)}>
+                      {t.name} — Sisa {formatRupiah(t.remaining)} (Jatuh tempo: {formatDateOnly(t.due_date)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* 1. Tipe Pembayaran */}
             <div>
               <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-2">
@@ -738,7 +1037,8 @@ export default function InvoiceShow({ invoiceId }) {
                       : 'bg-brand-primary border-brand-border text-brand-text-muted hover:text-brand-text'
                   }`}
                 >
-                  <Landmark size={15} className="shrink-0" /> Lunas (Full)
+                  <Landmark size={15} className="shrink-0" />{' '}
+                  {selectedTermObj ? `Lunas ${selectedTermObj.name}` : 'Lunas (Full)'}
                 </button>
                 <button
                   type="button"
@@ -749,7 +1049,7 @@ export default function InvoiceShow({ invoiceId }) {
                       : 'bg-brand-primary border-brand-border text-brand-text-muted hover:text-brand-text'
                   }`}
                 >
-                  <CreditCard size={15} className="shrink-0" /> DP / Cicilan
+                  <CreditCard size={15} className="shrink-0" /> Sebagian / Cicilan
                 </button>
               </div>
             </div>
@@ -763,11 +1063,11 @@ export default function InvoiceShow({ invoiceId }) {
                 <input
                   type="number"
                   min="1"
-                  max={remaining}
+                  max={maxPayable}
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
                   readOnly={paymentType === 'full'}
-                  placeholder={`Maksimal ${remaining}`}
+                  placeholder={`Maksimal ${maxPayable}`}
                   className={`w-full border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm font-semibold focus:outline-none transition shadow-sm ${
                     paymentType === 'full'
                       ? 'bg-brand-muted/50 border-brand-border text-brand-text-muted cursor-not-allowed'
@@ -776,7 +1076,7 @@ export default function InvoiceShow({ invoiceId }) {
                 />
                 {paymentType === 'full' && (
                   <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-medium">
-                    *Nominal otomatis terisi sesuai sisa tagihan.
+                    *Nominal otomatis terisi sesuai sisa {selectedTermObj ? selectedTermObj.name : 'tagihan'}.
                   </p>
                 )}
               </div>
@@ -928,11 +1228,16 @@ export default function InvoiceShow({ invoiceId }) {
                     <span className="text-sm sm:text-base font-bold text-emerald-600 dark:text-emerald-400">
                       {formatRupiah(p.amount)}
                     </span>
+                    {p.invoice_terms?.name && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-500 border border-purple-500/30">
+                        {p.invoice_terms.name}
+                      </span>
+                    )}
                     <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-brand-accent/15 text-brand-accent border border-brand-accent/30">
                       {p.payment_method || 'manual'}
                     </span>
                     <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-brand-muted text-brand-text-muted border border-brand-border">
-                      {p.payment_type === 'dp' ? 'DP / Cicilan' : 'Full'}
+                      {p.payment_type === 'dp' ? 'Cicilan' : 'Full'}
                     </span>
                   </div>
 
@@ -953,7 +1258,6 @@ export default function InvoiceShow({ invoiceId }) {
                   )}
                 </div>
 
-                {/* Aksi Bukti Pembayaran */}
                 <div className="flex items-center gap-2 shrink-0">
                   {p.proof_url ? (
                     <>
@@ -988,7 +1292,7 @@ export default function InvoiceShow({ invoiceId }) {
         )}
       </div>
 
-      {/* Daftar Semua File Bukti Pembayaran yang Pernah Diupload (Termasuk Data Lama) */}
+      {/* Daftar File Lampiran Bukti */}
       {attachments.length > 0 && (
         <div className="bg-brand-secondary rounded-xl border border-brand-border p-4 sm:p-6 mb-6 sm:mb-8 shadow-sm">
           <h3 className="text-xs sm:text-sm font-bold text-brand-text uppercase tracking-widest flex items-center gap-2 border-b border-brand-border pb-3 mb-4">
@@ -1126,6 +1430,28 @@ export default function InvoiceShow({ invoiceId }) {
               <span>Sisa Tagihan</span> <span>{formatRupiah(remaining)}</span>
             </div>
           </div>
+
+          {/* Jadwal Termin di Struk */}
+          {invoiceTerms.length > 0 && (
+            <div className="border-t border-dashed border-gray-300 pt-3 mb-4">
+              <div className="text-[11px] font-bold uppercase mb-2">Jadwal Termin</div>
+              <div className="space-y-1.5">
+                {invoiceTerms.map((t) => (
+                  <div key={t.id} className="flex justify-between gap-2 text-[10px] sm:text-[11px]">
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">
+                        {t.name} ({t.status === 'paid' ? 'LUNAS' : t.status === 'partial' ? 'SEBAGIAN' : 'BELUM'})
+                      </div>
+                      <div className="text-[10px] text-gray-500">
+                        {formatDateOnly(t.start_date)} s/d {formatDateOnly(t.due_date)}
+                      </div>
+                    </div>
+                    <div className="text-right font-bold shrink-0">{formatRupiah(t.amount)}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="text-center text-[10px] text-gray-500 border-t border-dashed border-gray-300 pt-3">
             <p>Terima kasih atas kepercayaan Anda.</p>

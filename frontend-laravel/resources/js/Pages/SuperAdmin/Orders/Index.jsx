@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import {
   RefreshCw, Search, Plus, FileText,
   CheckCircle2, AlertCircle, Users, X, Pencil
@@ -19,6 +19,24 @@ const STATUS_OPTIONS = [
   { value: 'completed',   label: 'Completed' },
   { value: 'cancelled',   label: 'Cancelled' },
 ];
+
+const VALID_STATUS_VALUES = STATUS_OPTIONS.map((s) => s.value);
+
+function getStatusFromUrl(inertiaUrl) {
+  try {
+    let searchStr = '';
+    if (inertiaUrl && inertiaUrl.includes('?')) {
+      searchStr = inertiaUrl.slice(inertiaUrl.indexOf('?'));
+    } else if (typeof window !== 'undefined') {
+      searchStr = window.location.search;
+    }
+    const params = new URLSearchParams(searchStr);
+    const raw = (params.get('status') || '').trim().toLowerCase();
+    return VALID_STATUS_VALUES.includes(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+}
 
 function OrderStatusBadge({ status }) {
   const labels = {
@@ -43,14 +61,34 @@ function OrderStatusBadge({ status }) {
 }
 
 export default function OrdersIndex() {
+  const { url } = usePage();
+
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(() => getStatusFromUrl(url));
   const [toast, setToast] = useState(null);
 
   const basePath = getBasePath();
+
+  const handleStatusChange = (nextStatus) => {
+    setStatusFilter(nextStatus);
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      if (nextStatus) {
+        nextUrl.searchParams.set('status', nextStatus);
+      } else {
+        nextUrl.searchParams.delete('status');
+      }
+      window.history.replaceState({}, '', `${nextUrl.pathname}${nextUrl.search}`);
+    }
+  };
+
+  useEffect(() => {
+    const urlStatus = getStatusFromUrl(url);
+    setStatusFilter(urlStatus);
+  }, [url]);
 
   const load = () => {
     setLoading(true);
@@ -82,6 +120,9 @@ export default function OrdersIndex() {
     const matchStatus = !statusFilter || o.status === statusFilter;
     return matchSearch && matchStatus;
   });
+
+  const activeStatusLabel =
+    STATUS_OPTIONS.find((s) => s.value === statusFilter)?.label || statusFilter;
 
   return (
     <RoleLayout>
@@ -142,7 +183,7 @@ export default function OrdersIndex() {
             {/* Filter Status */}
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => handleStatusChange(e.target.value)}
               className="sm:w-44 shrink-0 bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent transition-all shadow-sm"
             >
               <option value="">Semua Status</option>
@@ -175,16 +216,23 @@ export default function OrdersIndex() {
 
         {/* Info Filter Aktif */}
         {(search || statusFilter) && (
-          <div className="flex items-center justify-between text-xs text-brand-text-muted bg-brand-primary/60 border border-brand-border/60 px-3.5 py-2.5 rounded-xl backdrop-blur-sm">
-            <span>
-              Menampilkan <strong className="text-brand-text font-semibold">{filtered.length}</strong> dari{' '}
-              {orders.length} order
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-brand-text-muted bg-brand-primary/60 border border-brand-border/60 px-3.5 py-2.5 rounded-xl backdrop-blur-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Menampilkan <strong className="text-brand-text font-semibold">{filtered.length}</strong> dari{' '}
+                {orders.length} order
+              </span>
+              {statusFilter && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-accent/15 text-brand-accent border border-brand-accent/30 font-medium">
+                  Status: {activeStatusLabel}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
                 setSearch('');
-                setStatusFilter('');
+                handleStatusChange('');
               }}
               className="text-brand-accent hover:text-brand-accent2 flex items-center gap-1.5 font-medium transition"
             >

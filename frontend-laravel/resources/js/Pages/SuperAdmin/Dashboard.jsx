@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
-import { Head } from '@inertiajs/react';
+import ExportRecapButton from '@/Components/Dashboard/ExportRecapButton';
+import { Head, Link } from '@inertiajs/react';
 import {
   Users, FileText, DollarSign, AlertCircle,
   TrendingUp, Award, Package, Activity,
-  RefreshCw, BarChart3,
+  RefreshCw, BarChart3, ChevronRight,
 } from 'lucide-react';
 
 export default function SuperAdminDashboard() {
@@ -61,19 +62,22 @@ export default function SuperAdminDashboard() {
       <Head title="Dashboard" />
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-brand-text">Dashboard</h1>
           <p className="text-sm text-brand-text-muted mt-1">
             Ringkasan sistem secara keseluruhan
           </p>
         </div>
-        <button
-          onClick={load}
-          className="bg-brand-secondary border border-brand-border text-brand-text px-3 py-2 rounded-lg hover:bg-brand-muted flex items-center gap-2 text-sm transition"
-        >
-          <RefreshCw size={16} /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <ExportRecapButton />
+          <button
+            onClick={load}
+            className="bg-brand-secondary border border-brand-border text-brand-text px-3 py-2 rounded-lg hover:bg-brand-muted flex items-center gap-2 text-sm transition"
+          >
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* Stat Cards */}
@@ -84,6 +88,7 @@ export default function SuperAdminDashboard() {
           value={data.stats.total_users}
           color="text-blue-600 dark:text-blue-400"
           bg="bg-blue-500/10"
+          href="/super-admin/users"
         />
         <StatCard
           icon={FileText}
@@ -91,6 +96,7 @@ export default function SuperAdminDashboard() {
           value={data.stats.total_orders}
           color="text-purple-600 dark:text-purple-400"
           bg="bg-purple-500/10"
+          href="/super-admin/orders"
         />
         <StatCard
           icon={DollarSign}
@@ -119,11 +125,14 @@ export default function SuperAdminDashboard() {
         </div>
 
         <div className="bg-brand-secondary rounded-lg border border-brand-border p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <BarChart3 size={16} className="text-brand-accent" />
-            <h2 className="text-sm font-semibold text-brand-text">Order per Status</h2>
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <BarChart3 size={16} className="text-brand-accent" />
+              <h2 className="text-sm font-semibold text-brand-text">Order per Status</h2>
+            </div>
+            <span className="text-[11px] text-brand-text-muted">Klik untuk filter</span>
           </div>
-          <OrderStatusChart data={data.order_status_chart} />
+          <OrderStatusChart data={data.order_status_chart} basePath="/super-admin/orders" />
         </div>
       </div>
 
@@ -220,49 +229,78 @@ export default function SuperAdminDashboard() {
 }
 
 // ============ SUB COMPONENTS ============
-function StatCard({ icon: Icon, label, value, color, bg }) {
-  return (
-    <div className="bg-brand-secondary rounded-lg border border-brand-border p-5">
+function StatCard({ icon: Icon, label, value, color, bg, href }) {
+  const content = (
+    <>
       <div className="flex items-start justify-between mb-3">
         <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${bg}`}>
           <Icon size={20} className={color} />
         </div>
+        {href && (
+          <ChevronRight
+            size={16}
+            className="text-brand-text-muted opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition"
+          />
+        )}
       </div>
       <div className="text-2xl font-bold text-brand-text">{value}</div>
       <div className="text-xs text-brand-text-muted mt-1">{label}</div>
+    </>
+  );
+
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className="group block bg-brand-secondary rounded-lg border border-brand-border p-5 hover:border-brand-accent/60 hover:bg-brand-muted/20 transition"
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <div className="bg-brand-secondary rounded-lg border border-brand-border p-5">
+      {content}
     </div>
   );
 }
 
 function RevenueChart({ data }) {
-  if (data.length === 0) return <EmptyState label="Belum ada revenue 30 hari terakhir" />;
+  if (!data || data.length === 0) return <EmptyState label="Belum ada revenue 30 hari terakhir" />;
 
-  const max = Math.max(...data.map((d) => d.amount), 1);
+  const max = Math.max(...data.map((d) => Number(d.amount || 0)), 1);
 
   return (
     <div>
-      <div className="flex items-end gap-1 h-40">
+      <div className="flex items-end gap-1.5 h-44 pt-6 pb-2">
         {data.map((d, i) => {
-          const height = (d.amount / max) * 100;
+          const val = Number(d.amount || 0);
+          const isZero = val === 0;
+          const height = max > 0 ? (val / max) * 100 : 0;
           return (
             <div
-              key={i}
-              className="flex-1 group relative"
-              title={`${d.date}: ${formatRupiah(d.amount)}`}
+              key={d.date || i}
+              className="flex-1 h-full flex items-end group relative cursor-pointer"
+              title={`${d.date}: ${formatRupiah(val)}`}
             >
               <div
-                className="w-full bg-gradient-to-t from-brand-accent/60 to-brand-accent rounded-t transition hover:from-brand-accent hover:to-brand-accent2"
-                style={{ height: `${Math.max(height, 2)}%` }}
+                className={`w-full rounded-t transition-all duration-300 ${
+                  isZero
+                    ? 'bg-brand-muted/40 hover:bg-brand-muted h-1'
+                    : 'bg-gradient-to-t from-brand-accent/60 to-brand-accent hover:from-brand-accent hover:to-brand-accent2 shadow-sm'
+                }`}
+                style={!isZero ? { height: `${Math.max(height, 8)}%` } : undefined}
               />
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block bg-brand-tertiary border border-brand-border text-brand-text text-xs rounded px-2 py-1 whitespace-nowrap z-10 shadow-lg">
-                {formatRupiah(d.amount)}
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block bg-brand-tertiary border border-brand-border text-brand-text text-xs rounded-lg px-2.5 py-1.5 whitespace-nowrap z-30 shadow-xl pointer-events-none">
+                <div className="font-semibold text-brand-accent">{formatRupiah(val)}</div>
                 <div className="text-brand-text-muted text-[10px]">{d.date}</div>
               </div>
             </div>
           );
         })}
       </div>
-      <div className="flex justify-between mt-2 text-xs text-brand-text-muted">
+      <div className="flex justify-between mt-2 text-xs text-brand-text-muted border-t border-brand-border/40 pt-2">
         <span>{data[0]?.date}</span>
         <span>{data[data.length - 1]?.date}</span>
       </div>
@@ -270,12 +308,18 @@ function RevenueChart({ data }) {
   );
 }
 
-function OrderStatusChart({ data }) {
-  if (data.length === 0) return <EmptyState label="Belum ada order" />;
+function OrderStatusChart({ data, basePath }) {
+  if (!data || data.length === 0) return <EmptyState label="Belum ada order" />;
 
-  const total = data.reduce((sum, d) => sum + d.count, 0);
+  const orderPriority = ['pending', 'in_progress', 'completed', 'draft', 'cancelled'];
+  const sorted = [...data].sort((a, b) => {
+    const ia = orderPriority.indexOf(a.status);
+    const ib = orderPriority.indexOf(b.status);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
 
-  // Sesuai enum orders_status di DB baru (lowercase)
+  const total = sorted.reduce((sum, d) => sum + d.count, 0);
+
   const statusColor = {
     draft:       'bg-slate-500',
     pending:     'bg-amber-500',
@@ -285,14 +329,25 @@ function OrderStatusChart({ data }) {
   };
 
   return (
-    <div className="space-y-3">
-      {data.map((d) => {
+    <div className="space-y-1.5">
+      {sorted.map((d) => {
         const pct = total > 0 ? (d.count / total) * 100 : 0;
         return (
-          <div key={d.status}>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-brand-text font-medium">{formatStatus(d.status)}</span>
-              <span className="text-brand-text-muted">
+          <Link
+            key={d.status}
+            href={`${basePath}?status=${encodeURIComponent(d.status)}`}
+            title={`Lihat semua order berstatus ${formatStatus(d.status)}`}
+            className="group block rounded-lg px-2.5 py-2 -mx-2.5 hover:bg-brand-muted/50 transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="text-brand-text font-medium group-hover:text-brand-accent transition flex items-center gap-1">
+                {formatStatus(d.status)}
+                <ChevronRight
+                  size={13}
+                  className="opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition text-brand-accent"
+                />
+              </span>
+              <span className="text-brand-text-muted group-hover:text-brand-text transition font-medium">
                 {d.count} ({pct.toFixed(0)}%)
               </span>
             </div>
@@ -302,7 +357,7 @@ function OrderStatusChart({ data }) {
                 style={{ width: `${pct}%` }}
               />
             </div>
-          </div>
+          </Link>
         );
       })}
     </div>

@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
-
+import ExportRecapButton from '@/Components/Dashboard/ExportRecapButton';
 import { Head, Link } from '@inertiajs/react';
 import {
-  Home, Package, ClipboardClock, Users, TrendingUp,
-  RefreshCw, AlertCircle, CheckCircle2, Clock, Wrench,
-  ArrowRight, Plus, FileText, ChevronRight
+  Package, ClipboardClock, RefreshCw, CheckCircle2,
+  Clock, Wrench, ArrowRight, ChevronRight, Hourglass,
 } from 'lucide-react';
 
 export default function AdminDashboard() {
   const [data, setData] = useState({
     total_orders: 0,
+    pending_orders: 0,
+    in_progress_orders: 0,
     completed_orders: 0,
-    active_orders: 0,
     total_customers: 0,
     maintenance_active: 0,
     maintenance_total: 0,
     recent_orders: [],
-    recent_maintenance: []
+    recent_maintenance: [],
   });
   const [loading, setLoading] = useState(true);
 
@@ -26,26 +26,28 @@ export default function AdminDashboard() {
     Promise.all([
       fetch('/api/v1/orders', { cache: 'no-store' }).then((r) => r.json()),
       fetch('/api/v1/maintenances', { cache: 'no-store' }).then((r) => r.json()),
-      fetch('/api/v1/customers', { cache: 'no-store' }).then((r) => r.json())
+      fetch('/api/v1/customers', { cache: 'no-store' }).then((r) => r.json()),
     ])
       .then(([resOrders, resMaintenances, resCustomers]) => {
         const orders = resOrders.success && Array.isArray(resOrders.data) ? resOrders.data : [];
         const maintenances = resMaintenances.success && Array.isArray(resMaintenances.data) ? resMaintenances.data : [];
         const customers = resCustomers.success && Array.isArray(resCustomers.data) ? resCustomers.data : [];
 
-        const activeOrders = orders.filter((o) => o.status === 'in_progress' || o.status === 'pending');
+        const pendingOrders = orders.filter((o) => o.status === 'pending');
+        const inProgressOrders = orders.filter((o) => o.status === 'in_progress');
         const completedOrders = orders.filter((o) => o.status === 'completed');
         const activeMaint = maintenances.filter((m) => m.status === 'in_progress' || m.status === 'scheduled');
 
         setData({
           total_orders: orders.length,
+          pending_orders: pendingOrders.length,
+          in_progress_orders: inProgressOrders.length,
           completed_orders: completedOrders.length,
-          active_orders: activeOrders.length,
           total_customers: customers.length,
           maintenance_active: activeMaint.length,
           maintenance_total: maintenances.length,
           recent_orders: orders.slice(0, 5),
-          recent_maintenance: maintenances.slice(0, 4)
+          recent_maintenance: maintenances.slice(0, 4),
         });
         setLoading(false);
       })
@@ -56,7 +58,6 @@ export default function AdminDashboard() {
     loadData();
   }, []);
 
-  // ===== LOADING STATE (sama seperti SuperAdminDashboard) =====
   if (loading) {
     return (
       <RoleLayout>
@@ -74,27 +75,61 @@ export default function AdminDashboard() {
       <Head title="Admin Dashboard" />
 
       {/* HEADER */}
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-brand-text">Dashboard</h1>
           <p className="text-sm text-brand-text-muted mt-1">
             Ikhtisar operasional pesanan proyek, pengerjaan tim, dan penanganan maintenance kendala klien.
           </p>
         </div>
-        <button
-          onClick={loadData}
-          className="bg-brand-secondary border border-brand-border text-brand-text px-3 py-2 rounded-lg hover:bg-brand-muted flex items-center gap-2 text-sm transition"
-        >
-          <RefreshCw size={16} /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <ExportRecapButton />
+          <button
+            onClick={loadData}
+            className="bg-brand-secondary border border-brand-border text-brand-text px-3 py-2 rounded-lg hover:bg-brand-muted flex items-center gap-2 text-sm transition"
+          >
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* STAT CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard title="Total Pesanan (Order)" value={data.total_orders} icon={Package} color="blue" />
-        <StatCard title="Proyek Selesai" value={data.completed_orders} icon={CheckCircle2} color="emerald" />
-        <StatCard title="Sedang Dikerjakan" value={data.active_orders} icon={Clock} color="purple" />
-        <StatCard title="Kendala / Maintenance" value={data.maintenance_active} icon={Wrench} color="amber" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+        <StatCard
+          title="Total Pesanan"
+          value={data.total_orders}
+          icon={Package}
+          color="blue"
+          href="/admin/orders"
+        />
+        <StatCard
+          title="Order Pending"
+          value={data.pending_orders}
+          icon={Hourglass}
+          color="amber"
+          href="/admin/orders?status=pending"
+        />
+        <StatCard
+          title="In Progress"
+          value={data.in_progress_orders}
+          icon={Clock}
+          color="purple"
+          href="/admin/orders?status=in_progress"
+        />
+        <StatCard
+          title="Proyek Selesai"
+          value={data.completed_orders}
+          icon={CheckCircle2}
+          color="emerald"
+          href="/admin/orders?status=completed"
+        />
+        <StatCard
+          title="Maintenance Aktif"
+          value={data.maintenance_active}
+          icon={Wrench}
+          color="orange"
+          href="/admin/maintenance"
+        />
       </div>
 
       {/* BANNER MAINTENANCE & KENDALA ORDER */}
@@ -117,7 +152,7 @@ export default function AdminDashboard() {
                 Laporan Kendala & Order Turunan Maintenance
               </h2>
               <p className="text-xs text-brand-text-muted mt-1 max-w-xl">
-                Klien melaporkan bug atau error pada proyek yang sudah selesai? Daftarkan kendala tersebut untuk otomatis menerbitkan Order Turunan (*Child Order*) dan menugaskannya langsung ke developer penanggung jawab.
+                Klien melaporkan bug atau error pada proyek yang sudah selesai? Daftarkan kendala tersebut untuk otomatis menerbitkan Order Turunan (Child Order) dan menugaskannya langsung ke developer penanggung jawab.
               </p>
             </div>
           </div>
@@ -135,7 +170,6 @@ export default function AdminDashboard() {
 
       {/* GRID DUA KOLOM: TIKET MAINTENANCE TERBARU & ORDER TERBARU */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* TIKET MAINTENANCE TERBARU */}
         <div className="bg-brand-secondary border border-brand-border rounded-lg p-5">
           <div className="flex items-center justify-between mb-4 pb-3 border-b border-brand-border">
             <h3 className="font-bold text-brand-text text-base flex items-center gap-2">
@@ -158,9 +192,9 @@ export default function AdminDashboard() {
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-xs text-brand-text">{m.title}</span>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${m.status === 'completed'
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : 'bg-amber-500/15 text-amber-400'
-                      }`}>
+                      ? 'bg-emerald-500/15 text-emerald-400'
+                      : 'bg-amber-500/15 text-amber-400'
+                    }`}>
                       {m.status}
                     </span>
                   </div>
@@ -176,7 +210,6 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        {/* PESANAN TERBARU */}
         <div className="bg-brand-secondary border border-brand-border rounded-lg p-5">
           <div className="flex items-center justify-between mb-4 pb-3 border-b border-brand-border">
             <h3 className="font-bold text-brand-text text-base flex items-center gap-2">
@@ -199,14 +232,18 @@ export default function AdminDashboard() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-brand-text">{o.order_number}</span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${o.status === 'completed'
+                      <Link
+                        href={`/admin/orders?status=${encodeURIComponent(o.status)}`}
+                        title={`Filter order status ${o.status}`}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase hover:opacity-80 transition ${o.status === 'completed'
                           ? 'bg-emerald-500/15 text-emerald-400'
                           : o.status === 'in_progress'
                             ? 'bg-blue-500/15 text-blue-400'
                             : 'bg-amber-500/15 text-amber-400'
-                        }`}>
+                        }`}
+                      >
                         {o.status}
-                      </span>
+                      </Link>
                     </div>
                     <p className="text-[11px] text-brand-text-muted mt-0.5 truncate max-w-xs">
                       {o.customer_name_snapshot || '-'}
@@ -228,139 +265,49 @@ export default function AdminDashboard() {
   );
 }
 
-function StatCard({ title, value, icon: Icon, color }) {
+function StatCard({ title, value, icon: Icon, color, href }) {
   const colors = {
-    purple: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
+    purple:  'bg-purple-500/10 text-purple-400 border-purple-500/20',
     emerald: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    blue: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-    amber: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+    blue:    'bg-blue-500/10 text-blue-400 border-blue-500/20',
+    amber:   'bg-amber-500/10 text-amber-400 border-amber-500/20',
+    orange:  'bg-orange-500/10 text-orange-400 border-orange-500/20',
   };
 
-  return (
-    <div className="bg-brand-secondary border border-brand-border rounded-lg p-5 flex items-center gap-4 transition">
-      <div className={`p-3 rounded-lg border ${colors[color]}`}>
-        <Icon size={22} />
+  const inner = (
+    <div className="flex items-center justify-between gap-3 w-full">
+      <div className="flex items-center gap-3.5 min-w-0">
+        <div className={`p-3 rounded-lg border shrink-0 ${colors[color] || colors.blue}`}>
+          <Icon size={20} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-brand-text-muted mb-0.5 truncate">{title}</p>
+          <h3 className="text-2xl font-bold text-brand-text">{value}</h3>
+        </div>
       </div>
-      <div>
-        <p className="text-xs font-medium text-brand-text-muted mb-0.5">{title}</p>
-        <h3 className="text-2xl font-bold text-brand-text">{value}</h3>
-      </div>
+      {href && (
+        <ChevronRight
+          size={16}
+          className="text-brand-text-muted opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition shrink-0"
+        />
+      )}
     </div>
   );
-}
 
-// ============ SUB COMPONENTS ============
-function RevenueChart({ data }) {
-  if (data.length === 0) return <EmptyState label="Belum ada revenue 30 hari terakhir" />;
-
-  const max = Math.max(...data.map((d) => d.amount), 1);
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className="group bg-brand-secondary border border-brand-border rounded-lg p-4 flex items-center hover:border-brand-accent/60 hover:bg-brand-muted/20 transition cursor-pointer"
+      >
+        {inner}
+      </Link>
+    );
+  }
 
   return (
-    <div>
-      <div className="flex items-end gap-1 h-40">
-        {data.map((d, i) => {
-          const height = (d.amount / max) * 100;
-          return (
-            <div
-              key={i}
-              className="flex-1 group relative"
-              title={`${d.date}: ${formatRupiah(d.amount)}`}
-            >
-              <div
-                className="w-full bg-gradient-to-t from-brand-accent/60 to-brand-accent rounded-t transition hover:from-brand-accent hover:to-brand-accent2"
-                style={{ height: `${Math.max(height, 2)}%` }}
-              />
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block bg-brand-tertiary border border-brand-border text-brand-text text-xs rounded px-2 py-1 whitespace-nowrap z-10 shadow-lg">
-                {formatRupiah(d.amount)}
-                <div className="text-brand-text-muted text-[10px]">{d.date}</div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex justify-between mt-2 text-xs text-brand-text-muted">
-        <span>{data[0]?.date}</span>
-        <span>{data[data.length - 1]?.date}</span>
-      </div>
+    <div className="bg-brand-secondary border border-brand-border rounded-lg p-4 flex items-center transition">
+      {inner}
     </div>
   );
-}
-
-function OrderStatusChart({ data }) {
-  if (data.length === 0) return <EmptyState label="Belum ada order" />;
-
-  const total = data.reduce((sum, d) => sum + d.count, 0);
-
-  const statusColor = {
-    draft: 'bg-slate-500',
-    pending: 'bg-amber-500',
-    in_progress: 'bg-cyan-500',
-    completed: 'bg-emerald-500',
-    cancelled: 'bg-red-500',
-  };
-
-  return (
-    <div className="space-y-3">
-      {data.map((d) => {
-        const pct = total > 0 ? (d.count / total) * 100 : 0;
-        return (
-          <div key={d.status}>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-brand-text font-medium">{formatStatus(d.status)}</span>
-              <span className="text-brand-text-muted">
-                {d.count} ({pct.toFixed(0)}%)
-              </span>
-            </div>
-            <div className="h-2 bg-brand-muted rounded-full overflow-hidden">
-              <div
-                className={`h-full ${statusColor[d.status] || 'bg-gray-500'} rounded-full transition-all duration-500`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function RankRow({ rank, name, meta, value }) {
-  const rankColor = {
-    1: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/40',
-    2: 'bg-gray-400/20 text-gray-600 dark:text-gray-300 border-gray-400/40',
-    3: 'bg-orange-500/20 text-orange-600 dark:text-orange-400 border-orange-500/40',
-  };
-  const color = rankColor[rank] || 'bg-brand-muted text-brand-text-muted border-brand-border';
-
-  return (
-    <div className="flex items-center gap-3">
-      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border ${color}`}>
-        {rank}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm text-brand-text font-medium truncate">{name}</div>
-        <div className="text-xs text-brand-text-muted">{meta}</div>
-      </div>
-      <div className="text-sm font-semibold text-brand-accent">{value}</div>
-    </div>
-  );
-}
-
-function EmptyState({ label }) {
-  return (
-    <div className="py-8 text-center text-brand-text-muted text-sm">{label}</div>
-  );
-}
-
-// ============ HELPERS ============
-function formatRupiah(n) {
-  if (!n) return 'Rp 0';
-  return 'Rp ' + Number(n).toLocaleString('id-ID');
-}
-
-function formatStatus(s) {
-  if (!s) return '—';
-  return String(s)
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }

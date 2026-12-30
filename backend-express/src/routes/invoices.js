@@ -61,13 +61,39 @@ function buildProofUrl(filePath) {
   return `/api/v1/invoices/proof/${encodeURIComponent(filename)}`;
 }
 
-function isInvoiceOverdue(status, dueDate) {
-  if (!dueDate || status === 'paid' || status === 'cancelled') return false;
+function isTermOverdue(status, dueDate) {
+  if (!dueDate || status === 'paid') return false;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const due = new Date(dueDate);
   due.setHours(0, 0, 0, 0);
   return due < today;
+}
+
+function isInvoiceOverdue(status, dueDate, terms = []) {
+  if (status === 'paid' || status === 'cancelled') return false;
+  if (Array.isArray(terms) && terms.length > 0) {
+    return terms.some((t) => isTermOverdue(t.status, t.due_date));
+  }
+  if (!dueDate) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(dueDate);
+  due.setHours(0, 0, 0, 0);
+  return due < today;
+}
+
+function formatTermRecord(t) {
+  const amount = Number(t.amount || 0);
+  const paidAmount = Number(t.paid_amount || 0);
+  return {
+    ...t,
+    percentage: t.percentage !== null && t.percentage !== undefined ? Number(t.percentage) : null,
+    amount,
+    paid_amount: paidAmount,
+    remaining: Math.max(amount - paidAmount, 0),
+    is_overdue: isTermOverdue(t.status, t.due_date),
+  };
 }
 
 // ============ SERVE PROOF FILE (HARUS DI ATAS /:id) ============
@@ -118,6 +144,20 @@ invoicesRouter.get('/', async (req, res, next) => {
         issued_at: true,
         paid_at: true,
         created_at: true,
+        invoice_terms: {
+          orderBy: { term_number: 'asc' },
+          select: {
+            id: true,
+            term_number: true,
+            name: true,
+            percentage: true,
+            amount: true,
+            paid_amount: true,
+            start_date: true,
+            due_date: true,
+            status: true,
+          },
+        },
         orders: {
           select: {
             id: true,
@@ -140,23 +180,36 @@ invoicesRouter.get('/', async (req, res, next) => {
       orderBy: { created_at: 'desc' },
     });
 
-    const data = invoices.map((inv) => ({
-      id: inv.id.toString(),
-      invoice_number: inv.invoice_number,
-      total_paid: Number(inv.total_paid),
-      status: inv.status,
-      due_date: inv.due_date,
-      issued_at: inv.issued_at,
-      paid_at: inv.paid_at,
-      created_at: inv.created_at,
-      is_overdue: isInvoiceOverdue(inv.status, inv.due_date),
-      order_id: inv.orders?.id?.toString(),
-      order_number: inv.orders?.order_number,
-      project_name: inv.orders?.name,
-      grand_total: Number(inv.orders?.grand_total || 0),
-      remaining: Number(inv.orders?.grand_total || 0) - Number(inv.total_paid),
-      customer_name: inv.customers?.name,
-    }));
+    const data = invoices.map((inv) => {
+      const terms = (inv.invoice_terms || []).map(formatTermRecord);
+      const nextUnpaidTerm = terms.find((t) => t.status !== 'paid') || null;
+      const paidTermsCount = terms.filter((t) => t.status === 'paid').length;
+
+      return safeSerialize({
+        id: inv.id.toString(),
+        invoice_number: inv.invoice_number,
+        total_paid: Number(inv.total_paid),
+        status: inv.status,
+        due_date: nextUnpaidTerm?.due_date || inv.due_date,
+        overall_due_date: inv.due_date,
+        issued_at: inv.issued_at,
+        paid_at: inv.paid_at,
+        created_at: inv.created_at,
+        is_overdue: isInvoiceOverdue(inv.status, inv.due_date, terms),
+        order_id: inv.orders?.id?.toString(),
+        order_number: inv.orders?.order_number,
+        project_name: inv.orders?.name,
+        grand_total: Number(inv.orders?.grand_total || 0),
+        remaining: Number(inv.orders?.grand_total || 0) - Number(inv.total_paid),
+        customer_name: inv.customers?.name,
+        terms_count: terms.length,
+        paid_terms_count: paidTermsCount,
+        next_term_name: nextUnpaidTerm?.name || null,
+        next_term_start_date: nextUnpaidTerm?.start_date || null,
+        next_term_due_date: nextUnpaidTerm?.due_date || null,
+        invoice_terms: terms,
+      });
+    });
 
     res.json({ success: true, data });
   } catch (err) {
@@ -185,6 +238,9 @@ invoicesRouter.get('/:id', async (req, res, next) => {
       include: {
         orders: { include: { order_services: true } },
         customers: true,
+        invoice_terms: {
+          orderBy: { term_number: 'asc' },
+        },
         invoice_attachments: {
           orderBy: { uploaded_at: 'desc' },
         },
@@ -192,6 +248,7 @@ invoicesRouter.get('/:id', async (req, res, next) => {
           orderBy: { paid_at: 'desc' },
           include: {
             users: { select: { id: true, name: true, email: true } },
+            invoice_terms: { select: { id: true, term_number: true, name: true } },
           },
         },
       },
@@ -200,6 +257,8 @@ invoicesRouter.get('/:id', async (req, res, next) => {
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice tidak ditemukan' });
     }
+
+    const termsFormatted = (invoice.invoice_terms || []).map(formatTermRecord);
 
     const attachmentsWithUrl = (invoice.invoice_attachments || []).map((att) => ({
       ...att,
@@ -215,12 +274,13 @@ invoicesRouter.get('/:id', async (req, res, next) => {
 
     const data = safeSerialize({
       ...invoice,
+      invoice_terms: termsFormatted,
       invoice_attachments: attachmentsWithUrl,
       invoice_payments: paymentsWithUrl,
       total_paid: Number(invoice.total_paid),
       grand_total: Number(invoice.orders?.grand_total || 0),
       remaining: Number(invoice.orders?.grand_total || 0) - Number(invoice.total_paid),
-      is_overdue: isInvoiceOverdue(invoice.status, invoice.due_date),
+      is_overdue: isInvoiceOverdue(invoice.status, invoice.due_date, termsFormatted),
     });
 
     res.json({ success: true, data });
@@ -229,7 +289,245 @@ invoicesRouter.get('/:id', async (req, res, next) => {
   }
 });
 
-// ============ UPDATE TERMIN / DUE DATE ============
+// ============ SIMPAN / UBAH JADWAL TERMIN PEMBAYARAN ============
+invoicesRouter.put('/:id/terms', async (req, res, next) => {
+  try {
+    const { isCS, userId } = getCsContext(req);
+    if (isCS && !userId) {
+      return res.status(403).json({ success: false, message: 'Identitas CS tidak valid' });
+    }
+
+    const id = BigInt(req.params.id);
+    const { terms } = req.body || {};
+
+    if (!Array.isArray(terms) || terms.length === 0) {
+      return res.status(422).json({ success: false, message: 'Minimal harus ada 1 termin pembayaran.' });
+    }
+
+    const invoice = await prisma.invoices.findFirst({
+      where: { id, deleted_at: null },
+      include: {
+        orders: { select: { grand_total: true, sales_id: true } },
+        customers: { select: { sales_id: true } },
+        invoice_terms: { orderBy: { term_number: 'asc' } },
+      },
+    });
+
+    if (!invoice) {
+      return res.status(404).json({ success: false, message: 'Invoice tidak ditemukan' });
+    }
+    if (isCS && !csOwnsInvoice(invoice, userId)) {
+      return res.status(403).json({ success: false, message: 'Anda tidak memiliki akses ke invoice ini' });
+    }
+
+    const grandTotal = Number(invoice.orders?.grand_total || 0);
+    const normalized = [];
+    let sumAmount = 0;
+
+    for (let i = 0; i < terms.length; i++) {
+      const t = terms[i];
+      const termNumber = i + 1;
+      const name = String(t.name || `Termin ${termNumber}`).trim();
+      const amount = Number(t.amount || 0);
+      const percentage =
+        t.percentage !== undefined && t.percentage !== null && t.percentage !== ''
+          ? Number(t.percentage)
+          : grandTotal > 0
+          ? Math.round((amount / grandTotal) * 10000) / 100
+          : null;
+
+      if (!t.start_date || !t.due_date) {
+        return res.status(422).json({
+          success: false,
+          message: `Tanggal mulai dan tanggal jatuh tempo wajib diisi pada ${name}.`,
+        });
+      }
+
+      const startDate = new Date(t.start_date);
+      const dueDate = new Date(t.due_date);
+
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(dueDate.getTime())) {
+        return res.status(422).json({
+          success: false,
+          message: `Format tanggal pada ${name} tidak valid.`,
+        });
+      }
+
+      if (dueDate < startDate) {
+        return res.status(422).json({
+          success: false,
+          message: `Jatuh tempo pada ${name} tidak boleh lebih awal dari tanggal mulai.`,
+        });
+      }
+
+      if (amount < 0) {
+        return res.status(422).json({
+          success: false,
+          message: `Nominal pada ${name} tidak boleh negatif.`,
+        });
+      }
+
+      sumAmount += amount;
+      normalized.push({
+        term_number: termNumber,
+        name,
+        percentage,
+        amount,
+        start_date: startDate,
+        due_date: dueDate,
+        notes: t.notes ? String(t.notes).trim() : null,
+      });
+    }
+
+    if (Math.abs(sumAmount - grandTotal) > 1) {
+      return res.status(422).json({
+        success: false,
+        message: `Total nominal semua termin (Rp ${sumAmount.toLocaleString('id-ID')}) harus sama dengan total tagihan (Rp ${grandTotal.toLocaleString('id-ID')}).`,
+      });
+    }
+
+    const existingTerms = invoice.invoice_terms || [];
+    const existingByNum = new Map(existingTerms.map((et) => [et.term_number, et]));
+
+    // Validasi agar termin yang sudah punya pembayaran tidak terhapus atau diperkecil di bawah paid_amount
+    for (const et of existingTerms) {
+      if (et.term_number > normalized.length && Number(et.paid_amount || 0) > 0) {
+        return res.status(422).json({
+          success: false,
+          message: `${et.name} sudah memiliki pembayaran (Rp ${Number(et.paid_amount).toLocaleString('id-ID')}) sehingga tidak dapat dihapus.`,
+        });
+      }
+    }
+
+    for (const t of normalized) {
+      const found = existingByNum.get(t.term_number);
+      if (found && t.amount < Number(found.paid_amount || 0)) {
+        return res.status(422).json({
+          success: false,
+          message: `Nominal ${t.name} tidak boleh kurang dari nominal yang sudah dibayar (Rp ${Number(found.paid_amount).toLocaleString('id-ID')}).`,
+        });
+      }
+    }
+
+    const savedTerms = await prisma.$transaction(async (tx) => {
+      if (existingTerms.length === 0) {
+        // Invoice lama yang sebelumnya belum punya termin: distribusikan total_paid berurutan
+        let remainingPaid = Number(invoice.total_paid || 0);
+        for (const t of normalized) {
+          const alloc = Math.min(remainingPaid, t.amount);
+          remainingPaid = Math.max(remainingPaid - alloc, 0);
+          const status =
+            alloc >= t.amount && t.amount > 0 ? 'paid' : alloc > 0 ? 'partial' : 'unpaid';
+
+          await tx.invoice_terms.create({
+            data: {
+              invoice_id: id,
+              term_number: t.term_number,
+              name: t.name,
+              percentage: t.percentage,
+              amount: t.amount,
+              paid_amount: alloc,
+              start_date: t.start_date,
+              due_date: t.due_date,
+              status,
+              paid_at: status === 'paid' ? invoice.paid_at || new Date() : null,
+              notes: t.notes,
+            },
+          });
+        }
+      } else {
+        const toDeleteIds = existingTerms
+          .filter((et) => et.term_number > normalized.length)
+          .map((et) => et.id);
+
+        if (toDeleteIds.length > 0) {
+          await tx.invoice_terms.deleteMany({ where: { id: { in: toDeleteIds } } });
+        }
+
+        for (const t of normalized) {
+          const found = existingByNum.get(t.term_number);
+          if (found) {
+            const paid = Number(found.paid_amount || 0);
+            const status =
+              paid >= t.amount && t.amount > 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
+
+            await tx.invoice_terms.update({
+              where: { id: found.id },
+              data: {
+                name: t.name,
+                percentage: t.percentage,
+                amount: t.amount,
+                start_date: t.start_date,
+                due_date: t.due_date,
+                status,
+                paid_at: status === 'paid' ? found.paid_at || new Date() : null,
+                notes: t.notes,
+                updated_at: new Date(),
+              },
+            });
+          } else {
+            await tx.invoice_terms.create({
+              data: {
+                invoice_id: id,
+                term_number: t.term_number,
+                name: t.name,
+                percentage: t.percentage,
+                amount: t.amount,
+                paid_amount: 0,
+                start_date: t.start_date,
+                due_date: t.due_date,
+                status: 'unpaid',
+                notes: t.notes,
+              },
+            });
+          }
+        }
+      }
+
+      // Sinkronkan jatuh tempo utama invoice ke jatuh tempo termin terakhir
+      const latestDue = normalized.reduce(
+        (latest, curr) => (curr.due_date > latest ? curr.due_date : latest),
+        normalized[0].due_date
+      );
+
+      await tx.invoices.update({
+        where: { id },
+        data: {
+          due_date: latestDue,
+          updated_at: new Date(),
+        },
+      });
+
+      return tx.invoice_terms.findMany({
+        where: { invoice_id: id },
+        orderBy: { term_number: 'asc' },
+      });
+    });
+
+    await createAuditLog({
+      action: 'UPDATE',
+      entityType: 'Invoice',
+      entityId: id,
+      module: 'Invoices',
+      details: `Mengatur jadwal termin pembayaran invoice ${invoice.invoice_number} (${savedTerms.length} termin).`,
+      data: {
+        invoice_number: invoice.invoice_number,
+        terms_count: savedTerms.length,
+      },
+      req,
+    });
+
+    res.json({
+      success: true,
+      data: safeSerialize(savedTerms.map(formatTermRecord)),
+      message: `Jadwal ${savedTerms.length} termin pembayaran berhasil disimpan`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============ UPDATE TERMIN / DUE DATE (TETAP DIPERTAHANKAN UNTUK KOMPATIBILITAS) ============
 invoicesRouter.patch('/:id/due-date', async (req, res, next) => {
   try {
     const { isCS, userId } = getCsContext(req);
@@ -301,7 +599,7 @@ invoicesRouter.patch('/:id/due-date', async (req, res, next) => {
   }
 });
 
-// ============ UPDATE PAYMENT + RECORD PAYMENT HISTORY ============
+// ============ UPDATE PAYMENT + RECORD PAYMENT HISTORY + UPDATE TERMIN ============
 invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, next) => {
   try {
     const { isCS, userId } = getCsContext(req);
@@ -315,6 +613,9 @@ invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, ne
     const paymentType = String(req.body.payment_type || 'full').trim().toLowerCase();
     const notes = req.body.notes ? String(req.body.notes).trim() : null;
     const rawPaidAt = req.body.paid_at;
+    const rawTermId = req.body.invoice_term_id;
+    const selectedTermId =
+      rawTermId && /^\d+$/.test(String(rawTermId)) ? BigInt(rawTermId) : null;
 
     if (!amountPaid || amountPaid <= 0) {
       return res.status(422).json({ success: false, message: 'Nominal pembayaran tidak valid' });
@@ -333,6 +634,7 @@ invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, ne
       include: {
         orders: true,
         customers: { select: { sales_id: true } },
+        invoice_terms: { orderBy: { term_number: 'asc' } },
       },
     });
     if (!invoice) {
@@ -346,11 +648,28 @@ invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, ne
     const newTotalPaid = currentPaid + amountPaid;
     const grandTotal = Number(invoice.orders.grand_total);
 
-    if (newTotalPaid > grandTotal) {
+    if (newTotalPaid > grandTotal + 0.01) {
       return res.status(400).json({
         success: false,
         message: `Total bayar melebihi tagihan. Sisa: Rp ${(grandTotal - currentPaid).toLocaleString('id-ID')}`,
       });
+    }
+
+    const terms = invoice.invoice_terms || [];
+    let targetTerm = null;
+
+    if (selectedTermId) {
+      targetTerm = terms.find((t) => t.id === selectedTermId) || null;
+      if (!targetTerm) {
+        return res.status(404).json({ success: false, message: 'Termin yang dipilih tidak ditemukan pada invoice ini.' });
+      }
+      const termRemaining = Math.max(Number(targetTerm.amount) - Number(targetTerm.paid_amount), 0);
+      if (amountPaid > termRemaining + 0.01) {
+        return res.status(400).json({
+          success: false,
+          message: `Nominal melebihi sisa ${targetTerm.name} (Rp ${termRemaining.toLocaleString('id-ID')}). Pilih "Otomatis / Semua Sisa" jika ingin melunasi beberapa termin sekaligus.`,
+        });
+      }
     }
 
     const newInvoiceStatus = computeInvoiceStatus(newTotalPaid, grandTotal, invoice.status);
@@ -366,9 +685,63 @@ invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, ne
     const proofFileType = req.file ? req.file.mimetype : null;
 
     await prisma.$transaction(async (tx) => {
+      let linkedTermId = null;
+
+      if (targetTerm) {
+        const nextTermPaid = Number(targetTerm.paid_amount) + amountPaid;
+        const termAmount = Number(targetTerm.amount);
+        const nextTermStatus =
+          nextTermPaid >= termAmount - 0.01 ? 'paid' : nextTermPaid > 0 ? 'partial' : 'unpaid';
+
+        await tx.invoice_terms.update({
+          where: { id: targetTerm.id },
+          data: {
+            paid_amount: Math.min(nextTermPaid, termAmount),
+            status: nextTermStatus,
+            paid_at: nextTermStatus === 'paid' ? paidAtDate : null,
+            updated_at: new Date(),
+          },
+        });
+        linkedTermId = targetTerm.id;
+      } else if (terms.length > 0) {
+        // Alokasi otomatis berurutan dari Termin 1 -> Termin 2 -> dst.
+        let leftToAllocate = amountPaid;
+        const touchedTermIds = [];
+
+        for (const t of terms) {
+          if (leftToAllocate <= 0) break;
+          const termAmount = Number(t.amount);
+          const termPaid = Number(t.paid_amount);
+          const need = Math.max(termAmount - termPaid, 0);
+          if (need <= 0) continue;
+
+          const alloc = Math.min(leftToAllocate, need);
+          leftToAllocate -= alloc;
+          const nextTermPaid = termPaid + alloc;
+          const nextTermStatus =
+            nextTermPaid >= termAmount - 0.01 ? 'paid' : nextTermPaid > 0 ? 'partial' : 'unpaid';
+
+          await tx.invoice_terms.update({
+            where: { id: t.id },
+            data: {
+              paid_amount: Math.min(nextTermPaid, termAmount),
+              status: nextTermStatus,
+              paid_at: nextTermStatus === 'paid' ? paidAtDate : null,
+              updated_at: new Date(),
+            },
+          });
+          touchedTermIds.push(t.id);
+        }
+
+        if (touchedTermIds.length === 1) {
+          linkedTermId = touchedTermIds[0];
+        }
+      }
+
       await tx.invoice_payments.create({
         data: {
           invoice_id: id,
+          invoice_term_id: linkedTermId,
           amount: amountPaid,
           payment_method: paymentMethod,
           payment_type: paymentType,
@@ -396,7 +769,7 @@ invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, ne
       await tx.invoices.update({
         where: { id },
         data: {
-          total_paid: newTotalPaid,
+          total_paid: Math.min(newTotalPaid, grandTotal),
           status: newInvoiceStatus,
           paid_at: newInvoiceStatus === 'paid' ? paidAtDate : invoice.paid_at,
           updated_at: new Date(),
@@ -409,7 +782,7 @@ invoicesRouter.post('/:id/pay', upload.single('proof_file'), async (req, res, ne
       });
     });
 
-    const detailText = `Mencatat pembayaran invoice ${invoice.invoice_number}.
+    const detailText = `Mencatat pembayaran invoice ${invoice.invoice_number}${targetTerm ? ` (${targetTerm.name})` : ''}.
 Nominal: Rp ${amountPaid.toLocaleString('id-ID')}
 Metode: ${paymentMethod.toUpperCase()} (${paymentType})
 Tanggal Bayar: ${paidAtDate.toLocaleString('id-ID')}
@@ -424,6 +797,7 @@ Status Invoice: ${newInvoiceStatus}`;
       details: detailText,
       data: {
         invoice_number: invoice.invoice_number,
+        term: targetTerm?.name || null,
         amount: amountPaid,
         payment_method: paymentMethod,
         payment_type: paymentType,
@@ -455,6 +829,7 @@ invoicesRouter.post('/:id/send-email', async (req, res) => {
       include: {
         orders: { include: { order_services: true } },
         customers: true,
+        invoice_terms: { orderBy: { term_number: 'asc' } },
       },
     });
     if (!invoice) {
@@ -491,6 +866,7 @@ invoicesRouter.post('/:id/send-email', async (req, res) => {
     const customerName = invoice.orders?.customer_name_snapshot || invoice.customers?.name || '—';
     const picName = invoice.orders?.pic_name_snapshot || '—';
     const services = invoice.orders?.order_services || [];
+    const terms = invoice.invoice_terms || [];
     const grandTotal = Number(invoice.orders?.grand_total || 0);
     const totalPaid = Number(invoice.total_paid);
     const remaining = grandTotal - totalPaid;
@@ -510,7 +886,7 @@ invoicesRouter.post('/:id/send-email', async (req, res) => {
       d
         ? new Date(d).toLocaleDateString('id-ID', {
             day: 'numeric',
-            month: 'long',
+            month: 'short',
             year: 'numeric',
           })
         : '—';
@@ -529,6 +905,32 @@ invoicesRouter.post('/:id/send-email', async (req, res) => {
       )
       .join('');
 
+    const termsHtml =
+      terms.length > 0
+        ? `
+      <div style="border-top: 1px dashed #d1d5db; padding-top: 12px; margin-top: 14px;">
+        <div style="font-weight: bold; font-size: 11px; text-transform: uppercase; margin-bottom: 6px;">Jadwal Termin Pembayaran</div>
+        <table style="width: 100%; font-size: 11px; border-collapse: collapse;">
+          <tbody>
+            ${terms
+              .map(
+                (t) => `
+              <tr>
+                <td style="padding: 4px 0;">
+                  <div style="font-weight: bold;">${t.name} (${String(t.status || 'unpaid').toUpperCase()})</div>
+                  <div style="font-size: 10px; color: #6b7280;">${formatDateOnly(t.start_date)} s/d ${formatDateOnly(t.due_date)}</div>
+                </td>
+                <td style="text-align: right; vertical-align: top; font-weight: bold;">${formatRp(t.amount)}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `
+        : '';
+
     const discountHtml =
       Number(invoice.orders?.discount) > 0
         ? `
@@ -543,7 +945,7 @@ invoicesRouter.post('/:id/send-email', async (req, res) => {
       : '';
 
     const htmlBody = `
-      <div style="font-family: 'Courier New', Courier, monospace; max-width: 400px; margin: 0 auto; background: #ffffff; padding: 32px; border: 1px solid #d1d5db; border-radius: 12px; color: #000000;">
+      <div style="font-family: 'Courier New', Courier, monospace; max-width: 420px; margin: 0 auto; background: #ffffff; padding: 32px; border: 1px solid #d1d5db; border-radius: 12px; color: #000000;">
         <div style="text-align: center; margin-bottom: 24px; padding-top: 8px;">
           <h2 style="margin: 0; font-size: 20px; font-weight: bold; text-transform: uppercase; letter-spacing: 3px;">TEKNA.ID</h2>
           <p style="margin: 4px 0 0; font-size: 12px; color: #6b7280;">Solusi Digital Terbaik</p>
@@ -584,6 +986,8 @@ invoicesRouter.post('/:id/send-email', async (req, res) => {
             <span>Sisa Tagihan</span><span>${formatRp(remaining)}</span>
           </div>
         </div>
+
+        ${termsHtml}
 
         <div style="text-align: center; font-size: 10px; color: #9ca3af; border-top: 1px dashed #d1d5db; padding-top: 16px; margin-top: 20px; line-height: 14px;">
           <p style="margin: 0;">Terima kasih atas kepercayaan Anda.</p>

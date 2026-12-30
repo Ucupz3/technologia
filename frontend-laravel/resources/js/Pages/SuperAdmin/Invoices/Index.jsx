@@ -233,16 +233,28 @@ export default function InvoicesIndex() {
                   </div>
 
                   <div className="bg-brand-primary/40 rounded-xl p-3 border border-brand-border/40 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <span className="text-brand-text-muted text-[10px] uppercase tracking-wider block font-semibold">Customer</span>
                         <span className="text-xs text-brand-text font-medium truncate block">{inv.customer_name || '—'}</span>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="text-brand-text-muted text-[10px] uppercase tracking-wider block font-semibold">Jatuh Tempo</span>
-                        <span className={`text-xs font-medium ${inv.is_overdue ? 'text-red-500 font-bold' : 'text-brand-text'}`}>
-                          {formatDateOnly(inv.due_date)}
+                        <span className="text-brand-text-muted text-[10px] uppercase tracking-wider block font-semibold">
+                          {inv.terms_count > 0 ? `Termin (${inv.paid_terms_count}/${inv.terms_count} Lunas)` : 'Jatuh Tempo'}
                         </span>
+                        {inv.next_term_name ? (
+                          <div className="text-[11px]">
+                            <span className="font-semibold text-brand-text block">{inv.next_term_name}</span>
+                            <span className={inv.is_overdue ? 'text-red-500 font-bold' : 'text-brand-text-muted'}>
+                              {inv.next_term_start_date ? `${formatDateOnly(inv.next_term_start_date)} - ` : ''}
+                              {formatDateOnly(inv.next_term_due_date || inv.due_date)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className={`text-xs font-medium ${inv.is_overdue ? 'text-red-500 font-bold' : 'text-brand-text'}`}>
+                            {formatDateOnly(inv.due_date)}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -281,7 +293,7 @@ export default function InvoicesIndex() {
                   <tr>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Invoice</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Customer</th>
-                    <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Jatuh Tempo</th>
+                    <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Termin & Jatuh Tempo</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Total Tagihan</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Dibayar</th>
                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-widest">Sisa</th>
@@ -297,11 +309,27 @@ export default function InvoicesIndex() {
                         <div className="text-xs text-brand-text-muted">{inv.invoice_number}</div>
                       </td>
                       <td className="px-4 py-3 text-sm text-brand-text">{inv.customer_name}</td>
-                      <td className="px-4 py-3 text-sm">
-                        <span className={`inline-flex items-center gap-1.5 ${inv.is_overdue ? 'text-red-500 font-semibold' : 'text-brand-text-muted'}`}>
-                          <Calendar size={13} />
-                          {formatDateOnly(inv.due_date)}
-                        </span>
+                      <td className="px-4 py-3 text-xs">
+                        {inv.terms_count > 0 ? (
+                          <div className="space-y-0.5">
+                            <div className="font-semibold text-brand-text flex items-center gap-1.5">
+                              <span>{inv.next_term_name || `${inv.terms_count} Termin`}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-muted text-brand-text-muted">
+                                {inv.paid_terms_count}/{inv.terms_count}
+                              </span>
+                            </div>
+                            <span className={`inline-flex items-center gap-1 ${inv.is_overdue ? 'text-red-500 font-semibold' : 'text-brand-text-muted'}`}>
+                              <Calendar size={12} />
+                              {inv.next_term_start_date ? `${formatDateOnly(inv.next_term_start_date)} s/d ` : ''}
+                              {formatDateOnly(inv.next_term_due_date || inv.due_date)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className={`inline-flex items-center gap-1.5 ${inv.is_overdue ? 'text-red-500 font-semibold' : 'text-brand-text-muted'}`}>
+                            <Calendar size={13} />
+                            {formatDateOnly(inv.due_date)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-sm font-medium text-brand-text">{formatRupiah(inv.grand_total)}</td>
                       <td className="px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400 font-semibold">{formatRupiah(inv.total_paid)}</td>

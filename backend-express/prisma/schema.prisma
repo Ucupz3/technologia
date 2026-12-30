@@ -338,6 +338,7 @@ model invoices {
   email_logs          email_logs[]
   invoice_attachments invoice_attachments[]
   invoice_payments    invoice_payments[]
+  invoice_terms       invoice_terms[]
   customers           customers             @relation(fields: [customer_id], references: [id], onUpdate: Restrict, map: "fk_invoices_customer")
   orders              orders                @relation(fields: [order_id], references: [id], onUpdate: Restrict, map: "fk_invoices_order")
 
@@ -347,23 +348,50 @@ model invoices {
   @@map("invoices")
 }
 
+model invoice_terms {
+  id               BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  invoice_id       BigInt               @db.UnsignedBigInt
+  term_number      Int
+  name             String               @db.VarChar(150)
+  percentage       Decimal?             @db.Decimal(5, 2)
+  amount           Decimal              @default(0.00) @db.Decimal(15, 2)
+  paid_amount      Decimal              @default(0.00) @db.Decimal(15, 2)
+  start_date       DateTime?            @db.Date
+  due_date         DateTime?            @db.Date
+  status           invoice_terms_status @default(unpaid)
+  paid_at          DateTime?            @db.Timestamp(0)
+  notes            String?              @db.Text
+  created_at       DateTime?            @default(now()) @db.Timestamp(0)
+  updated_at       DateTime?            @default(now()) @db.Timestamp(0)
+  invoices         invoices             @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_it_invoice")
+  invoice_payments invoice_payments[]
+
+  @@unique([invoice_id, term_number], map: "uk_invoice_term_number")
+  @@index([invoice_id], map: "idx_it_invoice_id")
+  @@index([due_date], map: "idx_it_due_date")
+  @@map("invoice_terms")
+}
+
 model invoice_payments {
-  id              BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
-  invoice_id      BigInt    @db.UnsignedBigInt
-  amount          Decimal   @db.Decimal(15, 2)
-  payment_method  String    @default("manual") @db.VarChar(50)
-  payment_type    String    @default("full") @db.VarChar(50)
-  paid_at         DateTime  @default(now()) @db.Timestamp(0)
-  notes           String?   @db.Text
-  proof_file_path String?   @db.VarChar(500)
-  proof_file_name String?   @db.VarChar(255)
-  proof_file_type String?   @db.VarChar(100)
-  created_by      BigInt?   @db.UnsignedBigInt
-  created_at      DateTime? @default(now()) @db.Timestamp(0)
-  invoices        invoices  @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_ip_invoice")
-  users           users?    @relation(fields: [created_by], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ip_user")
+  id              BigInt         @id @default(autoincrement()) @db.UnsignedBigInt
+  invoice_id      BigInt         @db.UnsignedBigInt
+  invoice_term_id BigInt?        @db.UnsignedBigInt
+  amount          Decimal        @db.Decimal(15, 2)
+  payment_method  String         @default("manual") @db.VarChar(50)
+  payment_type    String         @default("full") @db.VarChar(50)
+  paid_at         DateTime       @default(now()) @db.Timestamp(0)
+  notes           String?        @db.Text
+  proof_file_path String?        @db.VarChar(500)
+  proof_file_name String?        @db.VarChar(255)
+  proof_file_type String?        @db.VarChar(100)
+  created_by      BigInt?        @db.UnsignedBigInt
+  created_at      DateTime?      @default(now()) @db.Timestamp(0)
+  invoices        invoices       @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_ip_invoice")
+  invoice_terms   invoice_terms? @relation(fields: [invoice_term_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ip_term")
+  users           users?         @relation(fields: [created_by], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ip_user")
 
   @@index([invoice_id], map: "idx_ip_invoice_id")
+  @@index([invoice_term_id], map: "idx_ip_term_id")
   @@index([paid_at], map: "idx_ip_paid_at")
   @@index([created_by], map: "idx_ip_created_by")
   @@map("invoice_payments")
@@ -569,6 +597,12 @@ enum invoices_status {
   paid
   overdue
   cancelled
+}
+
+enum invoice_terms_status {
+  unpaid
+  partial
+  paid
 }
 
 enum progress_order_status {

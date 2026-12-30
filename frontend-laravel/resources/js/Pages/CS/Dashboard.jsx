@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
+import ExportRecapButton from '@/Components/Dashboard/ExportRecapButton';
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
   Users, FileText, DollarSign, AlertCircle,
   TrendingUp, Award, Package, Activity,
-  RefreshCw, BarChart3, ArrowRight,
+  RefreshCw, BarChart3, ArrowRight, ChevronRight,
 } from 'lucide-react';
 
 export default function CustomerServiceDashboard() {
@@ -14,7 +15,7 @@ export default function CustomerServiceDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [chartMode, setChartMode] = useState('orders'); // 'orders' or 'revenue'
+  const [chartMode, setChartMode] = useState('orders');
 
   const load = () => {
     setLoading(true);
@@ -28,24 +29,15 @@ export default function CustomerServiceDashboard() {
         const rawOrders = ordersRes.success ? ordersRes.data || [] : [];
         const rawCustomers = custRes.success ? custRes.data || [] : [];
 
-        // 1. Filter Pesanan KHUSUS yang ditangani/dibuat oleh CS ini
-        const myOrders = rawOrders.filter(
-          (o) =>
-            o.created_by === currentUserId ||
-            o.cs_id === currentUserId ||
-            o.user_id === currentUserId
-        );
-
-        // 2. Filter Pelanggan yang ditangani oleh CS ini
-        const myCustomerIds = new Set(myOrders.map((o) => o.customer_id));
+        const myOrders = rawOrders;
+        const myCustomerIds = new Set(myOrders.map((o) => String(o.customer_id)));
+        const uid = currentUserId ? String(currentUserId) : null;
         const myCustomers = rawCustomers.filter(
           (c) =>
-            myCustomerIds.has(c.id) ||
-            c.created_by === currentUserId ||
-            c.cs_id === currentUserId
+            myCustomerIds.has(String(c.id)) ||
+            (uid && (String(c.sales_id ?? '') === uid || String(c.created_by ?? '') === uid || String(c.cs_id ?? '') === uid))
         );
 
-        // 3. Hitung Top 5 Pelanggan milik CS ini
         const custMap = {};
         myCustomers.forEach((c) => {
           custMap[c.id] = {
@@ -75,18 +67,17 @@ export default function CustomerServiceDashboard() {
           .sort((a, b) => b.total_revenue - a.total_revenue)
           .slice(0, 5);
 
-        // 4. Hitung Top Services yang berhasil dijual oleh CS ini
         const serviceMap = {};
         myOrders.forEach((o) => {
-          const items = o.items || o.order_items || [];
+          const items = o.items || o.order_items || o.order_services || [];
           items.forEach((item) => {
             const sid = item.service_id || item.id || item.name;
-            const name = item.service_name || item.name || 'Service';
+            const name = item.service_name_snapshot || item.service_name || item.name || 'Service';
             if (!serviceMap[sid]) {
               serviceMap[sid] = { id: sid, name, order_count: 0, total_revenue: 0 };
             }
             serviceMap[sid].order_count += 1;
-            serviceMap[sid].total_revenue += Number(item.subtotal || item.price || 0);
+            serviceMap[sid].total_revenue += Number(item.subtotal || item.price_deal || item.price || 0);
           });
         });
 
@@ -94,7 +85,6 @@ export default function CustomerServiceDashboard() {
           .sort((a, b) => b.total_revenue - a.total_revenue)
           .slice(0, 5);
 
-        // 5. Agregasi Grafik Status Pesanan milik CS ini
         const statusCounts = {};
         myOrders.forEach((o) => {
           const st = o.status || 'draft';
@@ -105,10 +95,8 @@ export default function CustomerServiceDashboard() {
           count,
         }));
 
-        // 6. 5 Pesanan Terbaru milik CS ini
         const recent_orders = myOrders.slice(0, 5);
 
-        // 7. Agregasi 30 Hari Tren Pesanan & Pelunasan milik CS ini
         const dailyOrdersMap = {};
         const dailyPaidMap = {};
         for (let i = 29; i >= 0; i--) {
@@ -139,7 +127,6 @@ export default function CustomerServiceDashboard() {
           amount,
         }));
 
-        // 8. Hitung Total Omzet & Piutang Pesanan CS ini
         const total_revenue = myOrders.reduce((acc, o) => acc + Number(o.grand_total || 0), 0);
         const total_outstanding = myOrders
           .filter((o) => o.payment_status === 'unpaid' || o.payment_status === 'partial')
@@ -209,12 +196,15 @@ export default function CustomerServiceDashboard() {
           </p>
         </div>
 
-        <button
-          onClick={load}
-          className="bg-brand-secondary border border-brand-border text-brand-text px-3 py-2 rounded-lg hover:bg-brand-muted flex items-center gap-2 text-sm transition"
-        >
-          <RefreshCw size={16} /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <ExportRecapButton />
+          <button
+            onClick={load}
+            className="bg-brand-secondary border border-brand-border text-brand-text px-3 py-2 rounded-lg hover:bg-brand-muted flex items-center gap-2 text-sm transition"
+          >
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* Stat Cards */}
@@ -225,6 +215,7 @@ export default function CustomerServiceDashboard() {
           value={data.stats.total_customers}
           color="text-blue-600 dark:text-blue-400"
           bg="bg-blue-500/10"
+          href="/cs/customers"
         />
         <StatCard
           icon={FileText}
@@ -232,6 +223,7 @@ export default function CustomerServiceDashboard() {
           value={data.stats.total_orders}
           color="text-purple-600 dark:text-purple-400"
           bg="bg-purple-500/10"
+          href="/cs/orders"
         />
         <StatCard
           icon={DollarSign}
@@ -288,11 +280,14 @@ export default function CustomerServiceDashboard() {
         </div>
 
         <div className="bg-brand-secondary rounded-lg border border-brand-border p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <BarChart3 size={16} className="text-brand-accent" />
-            <h2 className="text-sm font-semibold text-brand-text">My Orders by Status</h2>
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <BarChart3 size={16} className="text-brand-accent" />
+              <h2 className="text-sm font-semibold text-brand-text">My Orders by Status</h2>
+            </div>
+            <span className="text-[11px] text-brand-text-muted">Klik untuk filter</span>
           </div>
-          <OrderStatusChart data={data.order_status_chart} />
+          <OrderStatusChart data={data.order_status_chart} basePath="/cs/orders" />
         </div>
       </div>
 
@@ -396,7 +391,13 @@ export default function CustomerServiceDashboard() {
                       {formatRupiah(order.grand_total)}
                     </td>
                     <td className="px-3 py-2">
-                      <OrderStatusBadge status={order.status} />
+                      <Link
+                        href={`/cs/orders?status=${encodeURIComponent(order.status)}`}
+                        title={`Filter order status ${formatStatus(order.status)}`}
+                        className="hover:opacity-80 transition inline-block"
+                      >
+                        <OrderStatusBadge status={order.status} />
+                      </Link>
                     </td>
                     <td className="px-3 py-2 text-right">
                       <Link
@@ -418,16 +419,39 @@ export default function CustomerServiceDashboard() {
 }
 
 // ============ SUB COMPONENTS ============
-function StatCard({ icon: Icon, label, value, color, bg }) {
-  return (
-    <div className="bg-brand-secondary rounded-lg border border-brand-border p-5">
+function StatCard({ icon: Icon, label, value, color, bg, href }) {
+  const content = (
+    <>
       <div className="flex items-start justify-between mb-3">
         <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${bg}`}>
           <Icon size={20} className={color} />
         </div>
+        {href && (
+          <ChevronRight
+            size={16}
+            className="text-brand-text-muted opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition"
+          />
+        )}
       </div>
       <div className="text-2xl font-bold text-brand-text">{value}</div>
       <div className="text-xs text-brand-text-muted mt-1">{label}</div>
+    </>
+  );
+
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className="group block bg-brand-secondary rounded-lg border border-brand-border p-5 hover:border-brand-accent/60 hover:bg-brand-muted/20 transition"
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <div className="bg-brand-secondary rounded-lg border border-brand-border p-5">
+      {content}
     </div>
   );
 }
@@ -470,10 +494,17 @@ function RevenueChart({ data }) {
   );
 }
 
-function OrderStatusChart({ data }) {
+function OrderStatusChart({ data, basePath }) {
   if (!data || data.length === 0) return <EmptyState label="No orders found" />;
 
-  const total = data.reduce((sum, d) => sum + d.count, 0);
+  const orderPriority = ['pending', 'in_progress', 'completed', 'draft', 'cancelled'];
+  const sorted = [...data].sort((a, b) => {
+    const ia = orderPriority.indexOf(a.status);
+    const ib = orderPriority.indexOf(b.status);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
+  const total = sorted.reduce((sum, d) => sum + d.count, 0);
 
   const statusColor = {
     draft:       'bg-slate-500',
@@ -484,14 +515,25 @@ function OrderStatusChart({ data }) {
   };
 
   return (
-    <div className="space-y-3">
-      {data.map((d) => {
+    <div className="space-y-1.5">
+      {sorted.map((d) => {
         const pct = total > 0 ? (d.count / total) * 100 : 0;
         return (
-          <div key={d.status}>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-brand-text font-medium">{formatStatus(d.status)}</span>
-              <span className="text-brand-text-muted">
+          <Link
+            key={d.status}
+            href={`${basePath}?status=${encodeURIComponent(d.status)}`}
+            title={`Lihat semua order berstatus ${formatStatus(d.status)}`}
+            className="group block rounded-lg px-2.5 py-2 -mx-2.5 hover:bg-brand-muted/50 transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="text-brand-text font-medium group-hover:text-brand-accent transition flex items-center gap-1">
+                {formatStatus(d.status)}
+                <ChevronRight
+                  size={13}
+                  className="opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition text-brand-accent"
+                />
+              </span>
+              <span className="text-brand-text-muted group-hover:text-brand-text transition font-medium">
                 {d.count} ({pct.toFixed(0)}%)
               </span>
             </div>
@@ -501,7 +543,7 @@ function OrderStatusChart({ data }) {
                 style={{ width: `${pct}%` }}
               />
             </div>
-          </div>
+          </Link>
         );
       })}
     </div>

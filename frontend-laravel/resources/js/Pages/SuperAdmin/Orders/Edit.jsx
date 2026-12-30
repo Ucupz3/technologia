@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import RoleLayout from '@/Layouts/RoleLayout';
+import PaymentTermsEditor, {
+  addDaysToDateStr,
+  toDateInput,
+} from '@/Components/Orders/PaymentTermsEditor';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
   ArrowLeft, RefreshCw, Save, Search, X,
@@ -7,16 +11,6 @@ import {
 } from 'lucide-react';
 
 const formatRupiah = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
-
-const toDateInput = (d) => {
-  if (!d) return '';
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return '';
-  const yyyy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-};
 
 function getBasePath() {
   return window.location.pathname.replace(/\/orders.*$/, '');
@@ -91,7 +85,7 @@ export default function OrderEdit({ orderId }) {
     tax_rate: '',
     start_date_project: '',
     end_date_project: '',
-    due_date: '',
+    terms: [],
     notes: '',
     assignments: {},
   });
@@ -155,6 +149,45 @@ export default function OrderEdit({ orderId }) {
           ? buildAssignmentsMap(selectedTeam, ord.order_assignments || [], startDateStr, endDateStr)
           : {};
 
+        const existingTerms = activeInvoice?.invoice_terms || [];
+        const fallbackStart =
+          toDateInput(activeInvoice?.issued_at) || startDateStr || toDateInput(new Date());
+        const fallbackDue =
+          toDateInput(activeInvoice?.due_date) || addDaysToDateStr(fallbackStart, 14);
+
+        const mappedTerms =
+          existingTerms.length > 0
+            ? existingTerms.map((tm, idx) => ({
+                id: tm.id,
+                term_number: Number(tm.term_number || idx + 1),
+                name: tm.name || `Termin ${idx + 1}`,
+                percentage:
+                  tm.percentage !== null && tm.percentage !== undefined
+                    ? Number(tm.percentage)
+                    : Number(ord.grand_total) > 0
+                    ? Math.round((Number(tm.amount || 0) / Number(ord.grand_total)) * 10000) / 100
+                    : 0,
+                amount: Number(tm.amount || 0),
+                paid_amount: Number(tm.paid_amount || 0),
+                status: tm.status || 'unpaid',
+                start_date: toDateInput(tm.start_date) || fallbackStart,
+                due_date: toDateInput(tm.due_date) || fallbackDue,
+                notes: tm.notes || '',
+              }))
+            : [
+                {
+                  term_number: 1,
+                  name: 'Termin 1 (Lunas 100%)',
+                  percentage: 100,
+                  amount: Number(ord.grand_total || 0),
+                  paid_amount: Number(activeInvoice?.total_paid || 0),
+                  status: activeInvoice?.status || 'unpaid',
+                  start_date: fallbackStart,
+                  due_date: fallbackDue,
+                  notes: '',
+                },
+              ];
+
         setForm({
           name: ord.name || '',
           customer_id: ord.customer_id ? String(ord.customer_id) : '',
@@ -167,7 +200,7 @@ export default function OrderEdit({ orderId }) {
           tax_rate: Number(ord.tax_rate || 0) ? String(Number(ord.tax_rate)) : '',
           start_date_project: startDateStr,
           end_date_project: endDateStr,
-          due_date: toDateInput(activeInvoice?.due_date),
+          terms: mappedTerms,
           notes: ord.notes || '',
           assignments: mappedAssignments,
         });
@@ -190,7 +223,7 @@ export default function OrderEdit({ orderId }) {
       : Number(form.discount) || 0;
 
   const taxAmount = ((subtotal - discountAmount) * (Number(form.tax_rate) || 0)) / 100;
-  const grandTotal = subtotal - discountAmount + taxAmount;
+  const grandTotal = Math.max(subtotal - discountAmount + taxAmount, 0);
 
   const currentCustomer = options.customers.find((c) => String(c.id) === String(form.customer_id));
   const customerPics = currentCustomer?.customer_pics || [];
@@ -294,6 +327,27 @@ export default function OrderEdit({ orderId }) {
       );
     }
 
+    if (!form.terms || form.terms.length === 0) {
+      return alert('Minimal harus ada 1 termin pembayaran.');
+    }
+    let sumTerms = 0;
+    for (let i = 0; i < form.terms.length; i++) {
+      const t = form.terms[i];
+      if (!t.name?.trim()) return alert(`Nama Termin ${i + 1} wajib diisi.`);
+      if (!t.start_date || !t.due_date) {
+        return alert(`Tanggal mulai dan jatuh tempo wajib diisi pada ${t.name}.`);
+      }
+      if (t.due_date < t.start_date) {
+        return alert(`Jatuh tempo tidak boleh lebih awal dari tanggal mulai pada ${t.name}.`);
+      }
+      sumTerms += Number(t.amount || 0);
+    }
+    if (Math.abs(sumTerms - grandTotal) > 1) {
+      return alert(
+        `Total nominal termin (${formatRupiah(sumTerms)}) harus sama dengan Grand Total (${formatRupiah(grandTotal)}). Klik "Sesuaikan Otomatis" pada bagian termin.`
+      );
+    }
+
     const assignmentsArray = Object.values(form.assignments)
       .filter((a) => a.is_assigned && a.job_id)
       .map((a) => ({
@@ -332,7 +386,15 @@ export default function OrderEdit({ orderId }) {
       tax_rate: Number(form.tax_rate) || 0,
       start_date_project: form.start_date_project || null,
       end_date_project: form.end_date_project || null,
-      due_date: form.due_date || null,
+      terms: form.terms.map((t, idx) => ({
+        term_number: idx + 1,
+        name: t.name.trim(),
+        percentage: t.percentage !== '' && t.percentage !== null ? Number(t.percentage) : null,
+        amount: Number(t.amount || 0),
+        start_date: t.start_date,
+        due_date: t.due_date,
+        notes: t.notes || null,
+      })),
       notes: form.notes || null,
       assignments: assignmentsArray,
     };
@@ -412,7 +474,7 @@ export default function OrderEdit({ orderId }) {
           Edit Order <span className="font-mono text-brand-accent">{orderMeta?.order_number}</span>
         </h1>
         <p className="text-xs sm:text-sm text-brand-text-muted mt-0.5">
-          Perubahan layanan & nominal akan otomatis disinkronkan dengan invoice terkait.
+          Perubahan layanan, nominal, dan jadwal termin akan otomatis disinkronkan dengan invoice terkait.
         </p>
       </div>
 
@@ -661,8 +723,8 @@ export default function OrderEdit({ orderId }) {
             </div>
           </div>
 
-          {/* Tanggal Proyek & Jatuh Tempo Invoice */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+          {/* Tanggal Proyek */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
             <div>
               <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
                 Mulai Proyek
@@ -688,18 +750,17 @@ export default function OrderEdit({ orderId }) {
                 className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-brand-text-muted uppercase tracking-widest mb-1.5">
-                Jatuh Tempo Invoice
-              </label>
-              <input
-                type="date"
-                disabled={isCancelled}
-                value={form.due_date}
-                onChange={(e) => setForm({ ...form, due_date: e.target.value })}
-                className="w-full bg-brand-primary border border-brand-border rounded-xl px-3.5 py-2.5 sm:py-3 text-base sm:text-sm text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
-              />
-            </div>
+          </div>
+
+          {/* Pembagian Termin Pembayaran */}
+          <div className="pt-4 border-t border-brand-border">
+            <PaymentTermsEditor
+              terms={form.terms}
+              onChange={(nextTerms) => setForm((prev) => ({ ...prev, terms: nextTerms }))}
+              grandTotal={grandTotal}
+              defaultStartDate={form.start_date_project || toDateInput(new Date())}
+              disabled={isCancelled}
+            />
           </div>
 
           {/* Penugasan Tim */}

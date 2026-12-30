@@ -65,6 +65,41 @@ function OrderStatusBadge({ status }) {
   );
 }
 
+function TermStatusBadge({ status, dueDate }) {
+  const isOverdue = (() => {
+    if (!dueDate || status === 'paid') return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const due = new Date(dueDate);
+    due.setHours(0, 0, 0, 0);
+    return due < today;
+  })();
+
+  const labels = {
+    paid: 'Lunas',
+    partial: 'Sebagian',
+    unpaid: 'Belum Bayar',
+  };
+  const colors = {
+    paid: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40',
+    partial: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40',
+    unpaid: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/40',
+  };
+
+  return (
+    <div className="inline-flex items-center gap-1 flex-wrap">
+      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${colors[status] || colors.unpaid}`}>
+        {labels[status] || status}
+      </span>
+      {isOverdue && (
+        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-600/15 text-red-500 border border-red-500/40">
+          Terlewat
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function OrderShow({ orderId }) {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -161,6 +196,7 @@ export default function OrderShow({ orderId }) {
   const services = order.order_services || [];
   const assignments = order.order_assignments || [];
   const activeInvoice = (order.invoices || []).find((inv) => !inv.deleted_at) || order.invoices?.[0] || null;
+  const invoiceTerms = activeInvoice?.invoice_terms || [];
 
   const allTasksFinished =
     assignments.length > 0 &&
@@ -364,7 +400,7 @@ export default function OrderShow({ orderId }) {
               {activeInvoice && (
                 <div className="pt-2 border-t border-brand-border/50">
                   <div className="text-[11px] sm:text-xs text-brand-text-muted uppercase tracking-widest font-semibold">
-                    Invoice & Jatuh Tempo
+                    Invoice & Jatuh Tempo Akhir
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1">
                     <Link
@@ -393,7 +429,7 @@ export default function OrderShow({ orderId }) {
           </Card>
         </div>
 
-        {/* KANAN: Layanan & Setoran Progres Tim Developer */}
+        {/* KANAN: Layanan, Termin Pembayaran & Progres Tim Developer */}
         <div className="lg:col-span-2 space-y-4 sm:space-y-6">
           {/* Card Layanan Dipesan */}
           <Card title="Layanan yang Dipesan">
@@ -478,6 +514,81 @@ export default function OrderShow({ orderId }) {
               </div>
             </div>
           </Card>
+
+          {/* Card Jadwal Termin Pembayaran */}
+          {activeInvoice && (
+            <Card
+              title={`Jadwal Termin Pembayaran (${invoiceTerms.length})`}
+              action={
+                <Link
+                  href={`${basePath}/invoices/${activeInvoice.id}`}
+                  className="text-xs font-semibold text-brand-accent hover:underline"
+                >
+                  Kelola & Bayar di Invoice →
+                </Link>
+              }
+            >
+              {invoiceTerms.length === 0 ? (
+                <p className="text-xs text-brand-text-muted italic text-center py-3">
+                  Belum ada pembagian termin. Jatuh tempo invoice: {formatDate(activeInvoice.due_date)}.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {invoiceTerms.map((t) => {
+                    const amount = Number(t.amount || 0);
+                    const paid = Number(t.paid_amount || 0);
+                    const rem = Math.max(amount - paid, 0);
+
+                    return (
+                      <div
+                        key={t.id}
+                        className="p-3.5 rounded-xl bg-brand-primary/40 border border-brand-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-brand-accent/15 text-brand-accent text-xs font-bold border border-brand-accent/30 shrink-0">
+                              {t.term_number}
+                            </span>
+                            <span className="text-xs sm:text-sm font-bold text-brand-text">
+                              {t.name}
+                            </span>
+                            {t.percentage !== null && t.percentage !== undefined && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-muted text-brand-text-muted font-semibold">
+                                {Number(t.percentage)}%
+                              </span>
+                            )}
+                            <TermStatusBadge status={t.status} dueDate={t.due_date} />
+                          </div>
+                          <div className="text-[11px] sm:text-xs text-brand-text-muted flex items-center gap-1.5">
+                            <Calendar size={12} className="shrink-0 text-brand-accent" />
+                            <span>
+                              Periode: <strong className="text-brand-text">{formatDate(t.start_date)}</strong> s/d{' '}
+                              <strong className="text-brand-text">{formatDate(t.due_date)}</strong>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-left sm:text-right shrink-0">
+                          <div className="text-sm font-bold text-brand-text">
+                            {formatRupiah(amount)}
+                          </div>
+                          <div className="text-[11px] text-brand-text-muted">
+                            Dibayar:{' '}
+                            <span className="text-emerald-500 font-semibold">{formatRupiah(paid)}</span>
+                            {rem > 0 && (
+                              <>
+                                {' '}• Sisa: <span className="text-red-500 font-semibold">{formatRupiah(rem)}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          )}
 
           {/* Card Progres Developer */}
           <Card title="Tim Pengerjaan & Progres Developer">
@@ -804,13 +915,14 @@ export default function OrderShow({ orderId }) {
   );
 }
 
-function Card({ title, children }) {
+function Card({ title, action = null, children }) {
   return (
     <div className="bg-brand-secondary rounded-xl border border-brand-border overflow-hidden shadow-sm">
-      <div className="px-4 sm:px-5 py-3.5 border-b border-brand-border">
+      <div className="px-4 sm:px-5 py-3.5 border-b border-brand-border flex items-center justify-between gap-2">
         <h2 className="text-xs sm:text-sm font-bold text-brand-text uppercase tracking-widest">
           {title}
         </h2>
+        {action}
       </div>
       <div className="p-4 sm:p-5">{children}</div>
     </div>
